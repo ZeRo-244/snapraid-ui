@@ -9,6 +9,7 @@ import {
   AlertCircle,
   Bot,
   Container,
+  Gauge,
   House,
   Moon,
   Plug,
@@ -22,6 +23,7 @@ import {
 import { DaemonList, newTarget } from '../components/automation/DaemonFields'
 import { DockerPauseFields } from '../components/automation/DockerPauseFields'
 import { HomeAssistantFields } from '../components/automation/HomeAssistantFields'
+import { PowerDisplayFields } from '../components/automation/PowerDisplayFields'
 import { SectionCard } from '../components/automation/SectionCard'
 import { SpindownFields } from '../components/automation/SpindownFields'
 import { errorMessage, useFeedback } from '../components/Feedback'
@@ -178,6 +180,21 @@ function AutomationForm({
           settings={settings.spindown}
           active={saved.spindown.enabled}
           onChange={(changes) => update('spindown', changes)}
+        />
+      </SectionCard>
+
+      <SectionCard
+        icon={<Gauge />}
+        iconClass="bg-slate-100 text-slate-700"
+        title={m.automation_power_display_title()}
+        description={m.automation_power_display_desc()}
+        enabled={settings.powerDisplay.enabled}
+        onToggle={(enabled) => update('powerDisplay', { enabled })}
+      >
+        <PowerDisplayFields
+          settings={settings.powerDisplay}
+          active={saved.powerDisplay.enabled}
+          onChange={(changes) => update('powerDisplay', changes)}
         />
       </SectionCard>
 

@@ -2,7 +2,9 @@
 // Activity comes from the kernel's I/O counters in /proc/diskstats. A partition's counters
 // are preferred: SMART reads and power state probes count as I/O of the whole disk only,
 // they would otherwise keep it awake forever.
-import type { DeviceInfo, SpindownDisk, SpindownStatus } from "@shared/types.ts";
+// The same watch also serves the power display: with another tool spinning the disks down
+// (hd-idle on the host), a disk idle for long enough is shown as asleep, nothing is sent to it.
+import type { DeviceInfo, ProbeReport, SpindownDisk, SpindownStatus } from "@shared/types.ts";
 import { loadAppConfig } from "../config/config-parser.ts";
 import { resolveFromBase } from "../config/config.ts";
 import { executeSnapraidCommand } from "../executors/command-executor.ts";
@@ -10,12 +12,14 @@ import { parseDevicesOutput } from "../parsers/devices-parser.ts";
 import { loadMaintenanceSettings } from "../config/maintenance-settings.ts";
 import { DEMO_MODE, demoDevices, demoDiskstats } from "../system/demo.ts";
 import { selfTestRunning } from "../smart/smart-selftest.ts";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 
-const TICK_MS = 60_000;
+// hd-idle checks every tenth of its idle time, 30 s for its usual 5 minutes
+const TICK_MS = 30_000;
 // Disks rarely move between devices; read the mapping again now and then and after a failed spindown
 const DEVICES_MAX_AGE_MS = 30 * 60_000;
 const DISKSTATS = "/proc/diskstats";
+const SYS_BLOCK = "/sys/class/block";
 
 /**
  * Reads and writes completed per device, keyed by "major:minor"
@@ -28,6 +32,32 @@ export const parseDiskstats = (text: string): Map<string, string> =>
       .map((fields) => [`${fields[0]}:${fields[1]}`, `${fields[3]}/${fields[7]}`]),
   );
 
+/**
+ * A disk's device numbers from sysfs, for when `snapraid devices` cannot map them (a container
+ * without access to the devices). The data partition is the one something sits on (a mapping
+ * such as VeraCrypt or LUKS), else the last one; without partitions the whole disk counts.
+ */
+export const deviceFromSys = async (
+  diskName: string,
+  node: string,
+  sysBlock = SYS_BLOCK,
+): Promise<DeviceInfo | null> => {
+  const name = node.replace(/^\/dev\//, "");
+  if (!name || name.includes("/")) return null;
+  const devOf = async (entry: string) => (await readFile(`${sysBlock}/${entry}/dev`, "utf8")).trim();
+  try {
+    const majorMinor = await devOf(name);
+    const entries = (await readdir(`${sysBlock}/${name}`)).filter((entry) => entry.startsWith(name)).sort();
+    const holdersOf = async (entry: string) => (await readdir(`${sysBlock}/${entry}/holders`).catch(() => [])).length;
+    let partition = entries.at(-1);
+    for (const entry of entries) if (await holdersOf(entry) > 0) partition = entry;
+    if (!partition) return { majorMinor, device: node, partMajorMinor: majorMinor, partition: node, diskName };
+    return { majorMinor, device: node, partMajorMinor: await devOf(partition), partition: `/dev/${partition}`, diskName };
+  } catch {
+    return null;
+  }
+};
+
 export interface WatchedDisk extends SpindownDisk {
   counters: string;
 }
@@ -37,7 +67,8 @@ const keyOf = (configPath: string, disk: string) => `${configPath}|${disk}`;
 /**
  * Next state of the watched disks from fresh counters, and the disks idle long enough to spin down.
  * A disk is idle once its counters have not changed for `idleMs`; it is spun down only once,
- * new activity wakes it and starts the wait again.
+ * new activity wakes it and starts the wait again. With `asleepMs` a disk idle that long is also
+ * marked as assumed asleep, for the power display.
  */
 export const updateWatchedDisks = (
   previous: Map<string, WatchedDisk>,
@@ -45,6 +76,7 @@ export const updateWatchedDisks = (
   stats: Map<string, string>,
   now: Date,
   idleMs: number,
+  asleepMs?: number,
 ): { disks: Map<string, WatchedDisk>; idle: WatchedDisk[] } => {
   const disks = new Map<string, WatchedDisk>();
   devices.forEach(({ configPath, devices }) =>
@@ -54,13 +86,27 @@ export const updateWatchedDisks = (
       const key = keyOf(configPath, device.diskName);
       const before = previous.get(key);
       const active = !before || before.counters !== counters || before.device !== device.device;
+      const lastActivity = active ? now.toISOString() : before.lastActivity;
+      const idleFor = now.getTime() - new Date(lastActivity).getTime();
+      // For the power display a disk seen for the first time counts as asleep until its counters
+      // move: the time since its last access is unknown, and showing it awake would mostly be wrong
+      // (the spindown itself still waits its full idle time after a start)
+      const assumedAsleepAt = asleepMs === undefined
+        ? undefined
+        : !before
+        ? now.toISOString()
+        : active
+        ? undefined
+        : before.assumedAsleepAt ??
+          (idleFor >= asleepMs ? new Date(new Date(lastActivity).getTime() + asleepMs).toISOString() : undefined);
       disks.set(key, {
         configPath,
         disk: device.diskName,
         device: device.device,
         counters,
-        lastActivity: active ? now.toISOString() : before.lastActivity,
+        lastActivity,
         spunDownAt: active ? undefined : before.spunDownAt,
+        assumedAsleepAt,
       });
     })
   );
@@ -72,17 +118,52 @@ export const updateWatchedDisks = (
 };
 
 /**
+ * The power states with what the watch knows, while the power display is on: a disk it shows asleep
+ * (or spun down itself) is Standby, any other watched disk Active. Disks it does not watch keep the
+ * state the engine reported.
+ */
+export const withWatchedPower = (report: ProbeReport, status: SpindownStatus, configPath: string): ProbeReport => {
+  if (!status.powerDisplay.enabled) return report;
+  const watched = new Map(
+    status.disks.filter((disk) => disk.configPath === configPath).map((disk) => [disk.disk, disk]),
+  );
+  return {
+    ...report,
+    disks: report.disks.map((disk) => {
+      const entry = watched.get(disk.name);
+      if (!entry) return disk;
+      return { ...disk, status: entry.spunDownAt || entry.assumedAsleepAt ? "Standby" : "Active" };
+    }),
+  };
+};
+
+// Disk name and device node of each disk in a config, from the engine (snapraid-daemon knows them)
+export type DeviceNodes = (configPath: string) => Promise<Array<{ diskName: string; device: string }>>;
+
+/**
  * Watches the disks of the enabled configs and spins them down once idle
  */
-export const createSpindownMonitor = (isBusy: () => boolean) => {
+export const createSpindownMonitor = (isBusy: () => boolean, deviceNodes?: DeviceNodes) => {
   let watched = new Map<string, WatchedDisk>();
   let devices: { readAt: number; list: Array<{ configPath: string; devices: DeviceInfo[] }> } | null = null;
   let error: string | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let running = false;
 
+  // `snapraid devices` needs the devices; without them (a container that only reaches the disks
+  // through snapraid-daemon) the engine's device nodes and sysfs give the same mapping
+  const devicesOf = async (configPath: string): Promise<DeviceInfo[]> => {
+    const { stdout } = await executeSnapraidCommand(["devices", "-c", configPath]);
+    const listed = parseDevicesOutput(stdout);
+    if (listed.length > 0 || !deviceNodes) return listed;
+    const nodes = await deviceNodes(configPath).catch(() => []);
+    const found = await Promise.all(nodes.map(({ diskName, device }) => deviceFromSys(diskName, device)));
+    return found.filter((device): device is DeviceInfo => device !== null);
+  };
+
+  // While a job runs SnapRAID holds its lock: the known mapping is used then, however old
   const readDevices = async () => {
-    if (devices && Date.now() - devices.readAt < DEVICES_MAX_AGE_MS) return devices.list;
+    if (devices && (isBusy() || Date.now() - devices.readAt < DEVICES_MAX_AGE_MS)) return devices.list;
     const config = await loadAppConfig();
     const list = await Promise.all(
       config.snapraidConfigs
@@ -90,8 +171,7 @@ export const createSpindownMonitor = (isBusy: () => boolean) => {
         .map(async (entry) => {
           const configPath = resolveFromBase(entry.path);
           if (DEMO_MODE) return { configPath, devices: await demoDevices(configPath) };
-          const { stdout } = await executeSnapraidCommand(["devices", "-c", configPath]);
-          return { configPath, devices: parseDevicesOutput(stdout) };
+          return { configPath, devices: await devicesOf(configPath) };
         }),
     );
     devices = { readAt: Date.now(), list };
@@ -124,14 +204,16 @@ export const createSpindownMonitor = (isBusy: () => boolean) => {
     if (running) return;
     running = true;
     try {
-      const { spindown } = await loadMaintenanceSettings();
-      if (!spindown.enabled) {
+      const { spindown, powerDisplay } = await loadMaintenanceSettings();
+      if (!spindown.enabled && !powerDisplay.enabled) {
         watched = new Map();
         error = undefined;
         return;
       }
-      // A job reads the disks anyway, and SnapRAID holds its lock
-      if (isBusy()) return;
+      // A job reads the disks anyway, and SnapRAID holds its lock: no spindown then, and the
+      // device mapping is not read for the first time. The counters are still followed, so the
+      // power display shows the disks awake during the job.
+      if (isBusy() && !devices) return;
 
       const watchedDevices = await readDevices();
       let stats: Map<string, string>;
@@ -146,9 +228,17 @@ export const createSpindownMonitor = (isBusy: () => boolean) => {
         return;
       }
       const now = new Date();
-      const result = updateWatchedDisks(watched, watchedDevices, stats, now, spindown.idleMinutes * 60_000);
+      const result = updateWatchedDisks(
+        watched,
+        watchedDevices,
+        stats,
+        now,
+        spindown.idleMinutes * 60_000,
+        powerDisplay.enabled ? powerDisplay.idleSeconds * 1000 : undefined,
+      );
       watched = result.disks;
       error = undefined;
+      if (!spindown.enabled) return;
       // Sleep would abort a SMART self-test, which doesn't count as I/O
       const idle = result.idle.filter((disk) => !selfTestRunning(disk.device, now.getTime()));
       if (idle.length > 0 && !isBusy()) await spinDown(idle, now);
@@ -175,10 +265,11 @@ export const createSpindownMonitor = (isBusy: () => boolean) => {
       tick();
     },
     status: async (): Promise<SpindownStatus> => {
-      const { spindown } = await loadMaintenanceSettings();
+      const { spindown, powerDisplay } = await loadMaintenanceSettings();
       return {
         enabled: spindown.enabled,
         idleMinutes: spindown.idleMinutes,
+        powerDisplay,
         disks: [...watched.values()].map(({ counters: _, ...disk }) => disk),
         error,
       };

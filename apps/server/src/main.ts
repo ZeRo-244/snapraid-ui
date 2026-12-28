@@ -235,11 +235,17 @@ const main = async (): Promise<void> => {
   // Spins idle disks down when enabled in the settings. `snapraid down` takes SnapRAID's lock,
   // so it waits while a job runs and shortly before a scheduled one would start
   const SPINDOWN_SCHEDULE_MARGIN_MS = 2 * 60_000;
-  const spindown = createSpindownMonitor(() =>
-    !!engine.currentJob() ||
-    [...scheduler.getNextRuns().values()].some((next) =>
-      next !== null && next.getTime() - Date.now() < SPINDOWN_SCHEDULE_MARGIN_MS
-    )
+  const spindown = createSpindownMonitor(
+    () =>
+      !!engine.currentJob() ||
+      [...scheduler.getNextRuns().values()].some((next) =>
+        next !== null && next.getTime() - Date.now() < SPINDOWN_SCHEDULE_MARGIN_MS
+      ),
+    // snapraid-daemon knows each disk's device node (it reads nothing from the disks for that)
+    async (configPath) =>
+      engine.kind === "daemon"
+        ? (await engine.readPowerStates(configPath)).disks.map((disk) => ({ diskName: disk.name, device: disk.device }))
+        : [],
   );
   setSpindownMonitor(spindown);
   spindown.start();

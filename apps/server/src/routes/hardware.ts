@@ -7,6 +7,8 @@ import { getSmartHistory, recordSmartHistory } from "../smart/smart-history.ts";
 import { EngineCommandError, EngineUnsupportedError, getEngine } from "../engine/engine.ts";
 import { type PowerAction, setDiskPower } from "../disks/disk-power.ts";
 import { controlSelfTests, readSelfTests } from "../smart/smart-selftest.ts";
+import { withWatchedPower } from "../disks/spindown.ts";
+import { currentSpindownMonitor } from "./maintenance.ts";
 import { msg } from "@shared/i18n.ts";
 
 const hardware = new Hono();
@@ -72,7 +74,10 @@ hardware.get("/probe", async (c) => {
   const configPath = resolveFromBase(relativePath);
 
   try {
-    return c.json(await getEngine().readPowerStates(configPath));
+    const report = await getEngine().readPowerStates(configPath);
+    // With the power display on, the I/O watch knows better than a probe that may not run
+    const monitor = currentSpindownMonitor();
+    return c.json(monitor ? withWatchedPower(report, await monitor.status(), configPath) : report);
   } catch (error) {
     if (error instanceof EngineUnsupportedError) {
       return c.json({

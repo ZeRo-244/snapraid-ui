@@ -72,6 +72,8 @@ const COMMAND_PAGES = {
 const PROBE_INTERVAL_MS = 60_000
 // SMART values the daemon keeps, followed during a job (daemon mode only); SnapRAID reads them every 30 s then
 const SMART_FOLLOW_MS = 30_000
+// Power states in daemon mode, as often as the I/O watch (and hd-idle) checks
+const POWER_FOLLOW_MS = 30_000
 
 const isReportCommand = (command: SnapRaidCommand): command is Report['kind'] =>
   command in REPORT_LOADERS
@@ -111,18 +113,21 @@ function Dashboard() {
   const { data: schedules, isLoading: isSchedulesLoading } = useSchedules()
   const executeCommandMutation = useExecuteCommand()
   const { currentJob } = job
-  // Unsupported on some controllers, the panel then just shows no power state
+  const engine = useEngineSettings()
+  const daemonMode = engine.data?.mode === 'daemon'
+  // Unsupported on some controllers, the panel then just shows no power state. In daemon mode a
+  // read runs nothing on the disks (the daemon's state, or the I/O watch of the power display),
+  // so it goes on during a job and shows the disks awake then
   const { data: probeReport } = useProbe(selectedConfig, {
-    enabled: !job.isRunning,
-    refetchInterval: PROBE_INTERVAL_MS,
+    enabled: !job.isRunning || daemonMode,
+    refetchInterval: daemonMode ? POWER_FOLLOW_MS : PROBE_INTERVAL_MS,
     retry: false,
   })
 
   // smartctl leaves sleeping disks alone, the health tile flags disks about to fail
   // In daemon mode a read only returns what the daemon already knows (no smartctl, no disk wakes up),
   // and during a job SnapRAID's temp_limit check updates the temperatures there every 30 seconds
-  const engine = useEngineSettings()
-  const followSmart = engine.data?.mode === 'daemon' && job.isRunning
+  const followSmart = daemonMode && job.isRunning
   const { data: smartReport } = useSmart(selectedConfig || undefined, {
     refetchInterval: followSmart ? SMART_FOLLOW_MS : false,
   })

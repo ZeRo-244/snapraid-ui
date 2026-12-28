@@ -616,6 +616,12 @@ export interface MaintenanceSettings {
     enabled: boolean;
     idleMinutes: number;         // Spin a disk down after this long without reads or writes
   };
+  // Shows a disk as asleep after this long without reads or writes, for disks another tool spins
+  // down (e.g. hd-idle on the host); only a display, nothing is sent to the disks
+  powerDisplay: {
+    enabled: boolean;
+    idleSeconds: number;
+  };
   // Prometheus metrics at /api/metrics, from what SnapRAID UI already knows (no disk is woken up)
   metrics: {
     enabled: boolean;
@@ -651,11 +657,13 @@ export interface SpindownDisk {
   device: string;                // e.g. /dev/sda
   lastActivity: string;          // ISO, last change of its read and write counters seen
   spunDownAt?: string;           // ISO, set while it sleeps after being spun down here
+  assumedAsleepAt?: string;      // ISO, since when the power display shows it asleep (nothing was sent)
 }
 
 export interface SpindownStatus {
   enabled: boolean;
   idleMinutes: number;
+  powerDisplay: MaintenanceSettings['powerDisplay'];
   disks: SpindownDisk[];
   error?: string;                // Why disks could not be watched, e.g. no /proc/diskstats
 }

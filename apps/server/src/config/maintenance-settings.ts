@@ -18,6 +18,11 @@ export const DEFAULT_MAINTENANCE_SETTINGS: MaintenanceSettings = {
     enabled: false,
     idleMinutes: 30,
   },
+  powerDisplay: {
+    enabled: false,
+    // hd-idle's usual idle time
+    idleSeconds: 600,
+  },
   metrics: {
     enabled: false,
     token: "",
@@ -39,6 +44,7 @@ const settingsPath = () => resolveFromBase(SETTINGS_FILE);
 const withDefaults = (stored: Partial<MaintenanceSettings>): MaintenanceSettings => ({
   dockerPause: { ...DEFAULT_MAINTENANCE_SETTINGS.dockerPause, ...stored.dockerPause },
   spindown: { ...DEFAULT_MAINTENANCE_SETTINGS.spindown, ...stored.spindown },
+  powerDisplay: { ...DEFAULT_MAINTENANCE_SETTINGS.powerDisplay, ...stored.powerDisplay },
   metrics: { ...DEFAULT_MAINTENANCE_SETTINGS.metrics, ...stored.metrics },
   mcp: { ...DEFAULT_MAINTENANCE_SETTINGS.mcp, ...stored.mcp },
 });
@@ -66,11 +72,12 @@ export const normalizeMaintenanceSettings = (
   const normalized: MaintenanceSettings = {
     dockerPause: { ...settings.dockerPause, socketPath: settings.dockerPause.socketPath.trim(), containers, commands },
     spindown: { ...settings.spindown, idleMinutes: Math.round(settings.spindown.idleMinutes) },
+    powerDisplay: { ...settings.powerDisplay, idleSeconds: Math.round(settings.powerDisplay.idleSeconds) },
     metrics: { ...settings.metrics, token: settings.metrics.token.trim() },
     mcp: { ...settings.mcp, token: settings.mcp.token.trim() },
   };
 
-  const { dockerPause, spindown, mcp } = normalized;
+  const { dockerPause, spindown, powerDisplay, mcp } = normalized;
   if (dockerPause.enabled && !dockerPause.socketPath.startsWith("/")) {
     return { settings: normalized, error: "The Docker socket must be an absolute path" };
   }
@@ -79,6 +86,9 @@ export const normalizeMaintenanceSettings = (
   }
   if (!(spindown.idleMinutes >= 5 && spindown.idleMinutes <= 1440)) {
     return { settings: normalized, error: "The idle time must be between 5 and 1440 minutes" };
+  }
+  if (powerDisplay.enabled && !(powerDisplay.idleSeconds >= 30 && powerDisplay.idleSeconds <= 86_400)) {
+    return { settings: normalized, error: "The time until a disk shows as asleep must be between 30 and 86400 seconds" };
   }
   // The endpoint runs jobs, it is never open without a token
   if (mcp.enabled && mcp.token.length < 16) {

@@ -18,6 +18,9 @@ export const setSpindownMonitor = (monitor: SpindownMonitor): void => {
   state.spindown = monitor;
 };
 
+// The running watch, for the power display of the dashboard
+export const currentSpindownMonitor = (): SpindownMonitor | null => state.spindown;
+
 // GET /api/maintenance - Docker pause and spindown settings
 maintenance.get("/", async (c) => {
   return c.json(await loadMaintenanceSettings());

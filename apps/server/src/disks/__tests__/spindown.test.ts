@@ -1,6 +1,15 @@
 import { expect, test } from "bun:test";
-import type { DeviceInfo } from "@shared/types.ts";
-import { parseDiskstats, updateWatchedDisks, type WatchedDisk } from "../spindown.ts";
+import type { DeviceInfo, ProbeReport, SpindownDisk, SpindownStatus } from "@shared/types.ts";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  deviceFromSys,
+  parseDiskstats,
+  updateWatchedDisks,
+  type WatchedDisk,
+  withWatchedPower,
+} from "../spindown.ts";
 
 const stats = (sda1: string, sdb: string) =>
   parseDiskstats([
@@ -71,4 +80,92 @@ test("updateWatchedDisks - activity on the partition wakes the disk, whole-disk 
 test("updateWatchedDisks - disks without counters are not watched", () => {
   const result = updateWatchedDisks(new Map(), devices, new Map(), at(0), IDLE);
   expect(result.disks.size).toEqual(0);
+});
+
+test("updateWatchedDisks - the power display shows a disk asleep from the start until its counters move", () => {
+  const ASLEEP = 5 * 60_000;
+  const check = (previous: Map<string, WatchedDisk>, sda1: string, sdb: string, minutes: number) =>
+    updateWatchedDisks(previous, devices, stats(sda1, sdb), at(minutes), Infinity, ASLEEP);
+  const asleep = (result: ReturnType<typeof check>, disk: string) => result.disks.get(`/c.conf|${disk}`)?.assumedAsleepAt;
+
+  // Seen for the first time: asleep, nothing is known about its last access
+  const first = check(new Map(), "10/20", "30/40", 0);
+  expect([asleep(first, "d1"), asleep(first, "parity")]).toEqual([at(0).toISOString(), at(0).toISOString()]);
+  expect(first.idle).toEqual([]);
+
+  // The parity is written to: awake; the quiet data disk stays asleep
+  const written = check(first.disks, "10/20", "31/40", 1);
+  expect([asleep(written, "d1"), asleep(written, "parity")]).toEqual([at(0).toISOString(), undefined]);
+
+  // Five minutes after its write the parity shows asleep again, no spindown (it is off)
+  const later = check(written.disks, "10/20", "31/40", 5);
+  expect(asleep(later, "parity")).toEqual(undefined);
+  const quiet = check(later.disks, "10/20", "31/40", 6);
+  expect(asleep(quiet, "parity")).toEqual(at(6).toISOString());
+  expect(quiet.idle).toEqual([]);
+
+  // Any access shows it awake
+  expect(asleep(check(quiet.disks, "11/20", "31/40", 7), "d1")).toEqual(undefined);
+
+  // Without the power display nothing is assumed, the spindown waits its full idle time after a start
+  const plain = run(new Map(), "10/20", "30/40", 0);
+  expect(plain.disks.get("/c.conf|d1")?.assumedAsleepAt).toEqual(undefined);
+  expect(plain.idle).toEqual([]);
+});
+
+const status = (enabled: boolean, disks: SpindownDisk[]): SpindownStatus => ({
+  enabled: false,
+  idleMinutes: 30,
+  powerDisplay: { enabled, idleSeconds: 300 },
+  disks,
+});
+
+const report: ProbeReport = {
+  disks: [
+    { name: "d1", device: "/dev/sda", status: "Active" },
+    { name: "parity", device: "/dev/sdb", status: "Active" },
+    { name: "d2", device: "/dev/sdc", status: "Unknown" },
+  ],
+  timestamp: "",
+  rawOutput: "",
+};
+
+test("withWatchedPower - the watch decides for the disks it knows, while the power display is on", () => {
+  const watched: SpindownDisk[] = [
+    { configPath: "/c.conf", disk: "d1", device: "/dev/sda", lastActivity: "", assumedAsleepAt: at(5).toISOString() },
+    { configPath: "/c.conf", disk: "parity", device: "/dev/sdb", lastActivity: "" },
+    { configPath: "/other.conf", disk: "d2", device: "/dev/sdc", lastActivity: "", assumedAsleepAt: at(5).toISOString() },
+  ];
+  expect(withWatchedPower(report, status(true, watched), "/c.conf").disks.map((disk) => disk.status))
+    .toEqual(["Standby", "Active", "Unknown"]);
+  expect(withWatchedPower(report, status(false, watched), "/c.conf")).toBe(report);
+});
+
+test("deviceFromSys - device numbers of the disk and the partition a mapping sits on", async () => {
+  const sys = await mkdtemp(join(tmpdir(), "sysblock-"));
+  const entry = async (name: string, dev: string, holders: string[] = []) => {
+    await mkdir(join(sys, name, "holders"), { recursive: true });
+    await writeFile(join(sys, name, "dev"), `${dev}\n`);
+    for (const holder of holders) await writeFile(join(sys, name, "holders", holder), "");
+  };
+  try {
+    // A Seagate layout: Microsoft reserved partition, then the VeraCrypt one
+    await entry("sdc", "8:32");
+    await entry("sdc/sdc1", "8:33");
+    await entry("sdc/sdc2", "8:34", ["dm-1"]);
+    await entry("sdc1", "8:33");
+    await entry("sdc2", "8:34", ["dm-1"]);
+    expect(await deviceFromSys("d3", "/dev/sdc", sys)).toEqual({
+      majorMinor: "8:32", device: "/dev/sdc", partMajorMinor: "8:34", partition: "/dev/sdc2", diskName: "d3",
+    });
+
+    // Without partitions the whole disk counts
+    await entry("sdd", "8:48");
+    expect((await deviceFromSys("parity", "/dev/sdd", sys))?.partMajorMinor).toEqual("8:48");
+
+    expect(await deviceFromSys("d9", "/dev/sdz", sys)).toEqual(null);
+    expect(await deviceFromSys("d9", "/dev/../etc", sys)).toEqual(null);
+  } finally {
+    await rm(sys, { recursive: true, force: true });
+  }
 });

@@ -42,3 +42,16 @@ test("normalizeMaintenanceSettings - the MCP endpoint needs a long token", () =>
   // Settings written before the endpoint existed
   expect(normalizeMaintenanceSettings({}).settings.mcp).toEqual(DEFAULT_MAINTENANCE_SETTINGS.mcp);
 });
+
+test("normalizeMaintenanceSettings - the power display needs 30 to 86400 seconds when on", () => {
+  const withDisplay = (enabled: boolean, idleSeconds: number) =>
+    normalizeMaintenanceSettings({ ...DEFAULT_MAINTENANCE_SETTINGS, powerDisplay: { enabled, idleSeconds } });
+  expect(withDisplay(true, 300).error).toEqual(undefined);
+  expect(withDisplay(true, 299.6).settings.powerDisplay.idleSeconds).toEqual(300);
+  expect(typeof withDisplay(true, 10).error).toEqual("string");
+  expect(typeof withDisplay(true, 100_000).error).toEqual("string");
+  // Off, the time is not checked
+  expect(withDisplay(false, 10).error).toEqual(undefined);
+  // Settings from before keep working, the display stays off
+  expect(normalizeMaintenanceSettings({}).settings.powerDisplay).toEqual(DEFAULT_MAINTENANCE_SETTINGS.powerDisplay);
+});
