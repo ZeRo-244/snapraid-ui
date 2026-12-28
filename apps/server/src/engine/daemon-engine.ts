@@ -277,9 +277,10 @@ export const toStatus = (array: DaemonArray, disks: DaemonDisks): SnapRaidStatus
     syncIncomplete: unsynced > 0,
     unsyncedBlocks: unsynced,
     scrubPercentage: total > 0 ? Math.floor((1 - (array.blocks_unscrubbed ?? 0) / total) * 100) : undefined,
-    oldestScrubDays: history?.x_axis_high,
+    // The daemon's x axis runs from the oldest record (low) to the most recent time (high)
+    oldestScrubDays: history?.x_axis_low,
     medianScrubDays: history?.x_axis_median,
-    newestScrubDays: history?.x_axis_low,
+    newestScrubDays: history?.x_axis_high,
     totalFiles: array.files_count,
     totalUsedGB: toGB((array.total_space_bytes ?? 0) - (array.free_space_bytes ?? 0)),
     totalFreeGB: free,
