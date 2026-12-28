@@ -12,6 +12,8 @@ interface DiskHistory {
   configPath: string;
   name: string;
   points: SmartHistoryPoint[];
+  // When a read last added to it; points only carry the day
+  updatedAt?: string;
 }
 
 export type SmartHistoryState = Record<string, DiskHistory>;
@@ -51,7 +53,7 @@ export const addSmartPoints = (
     const key = diskKey(configPath, disk);
     const points = (state[key]?.points ?? []).filter((point) => point.date !== date);
     points.push(pointOf(disk, date));
-    state[key] = { configPath, name: disk.name, points: points.slice(-MAX_POINTS) };
+    state[key] = { configPath, name: disk.name, points: points.slice(-MAX_POINTS), updatedAt: now.toISOString() };
   });
   return state;
 };
@@ -78,12 +80,29 @@ export const recordSmartHistory = async (configPath: string, disks: SmartDiskInf
   }
 };
 
+// Most recently read first: when it was read, else the day of its last point
+const isNewer = (a: DiskHistory, b: DiskHistory): boolean => {
+  const [timeA, timeB] = [a.updatedAt ?? "", b.updatedAt ?? ""];
+  if (timeA !== timeB) return timeA > timeB;
+  return (a.points.at(-1)?.date ?? "") > (b.points.at(-1)?.date ?? "");
+};
+
+/**
+ * History of the disks of one config, by disk name. Entries are kept per serial, so one name can have
+ * several (a replaced disk, or a USB bridge that reported its own serial once); the one read last wins.
+ */
+export const historyByName = (state: SmartHistoryState, configPath: string): Record<string, SmartHistoryPoint[]> => {
+  const byName = new Map<string, DiskHistory>();
+  for (const disk of Object.values(state)) {
+    if (disk.configPath !== configPath) continue;
+    const known = byName.get(disk.name);
+    if (!known || isNewer(disk, known)) byName.set(disk.name, disk);
+  }
+  return Object.fromEntries([...byName].map(([name, disk]) => [name, disk.points]));
+};
+
 /**
  * History of the disks of one config, by disk name
  */
 export const getSmartHistory = async (configPath: string): Promise<Record<string, SmartHistoryPoint[]>> =>
-  Object.fromEntries(
-    Object.values(await loadState())
-      .filter((disk) => disk.configPath === configPath)
-      .map((disk) => [disk.name, disk.points]),
-  );
+  historyByName(await loadState(), configPath);
