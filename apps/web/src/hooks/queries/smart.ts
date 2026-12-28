@@ -17,11 +17,16 @@ import { queryKeys } from './keys'
 // smartctl leaves sleeping disks alone, so loading it with the page does not spin them up
 const SMART_STALE_MS = 5 * 60 * 1000
 
-export const useSmart = (configPath: string | undefined) => {
+// refetchInterval: follow the values while they change, e.g. temperatures during a job
+export const useSmart = (
+  configPath: string | undefined,
+  options: { refetchInterval?: number | false } = {},
+) => {
   return useQuery<SmartReport>({
     queryKey: queryKeys.smart(configPath ?? ''),
     queryFn: configPath ? () => getSmart(configPath) : skipToken,
     staleTime: SMART_STALE_MS,
+    refetchInterval: options.refetchInterval ?? false,
   })
 }
 

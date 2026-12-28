@@ -23,6 +23,7 @@ import { SyncPreviewDialog } from '../components/SyncPreviewDialog'
 import {
   useDataDiskUsage,
   useDiskPower,
+  useEngineSettings,
   useExecuteCommand,
   useHeal,
   useLastRuns,
@@ -69,6 +70,8 @@ const COMMAND_PAGES = {
 
 // Probe does not wake disks, so polling it keeps the power state fresh
 const PROBE_INTERVAL_MS = 60_000
+// SMART values the daemon keeps, followed during a job (daemon mode only); SnapRAID reads them every 30 s then
+const SMART_FOLLOW_MS = 30_000
 
 const isReportCommand = (command: SnapRaidCommand): command is Report['kind'] =>
   command in REPORT_LOADERS
@@ -116,7 +119,13 @@ function Dashboard() {
   })
 
   // smartctl leaves sleeping disks alone, the health tile flags disks about to fail
-  const { data: smartReport } = useSmart(selectedConfig || undefined)
+  // In daemon mode a read only returns what the daemon already knows (no smartctl, no disk wakes up),
+  // and during a job SnapRAID's temp_limit check updates the temperatures there every 30 seconds
+  const engine = useEngineSettings()
+  const followSmart = engine.data?.mode === 'daemon' && job.isRunning
+  const { data: smartReport } = useSmart(selectedConfig || undefined, {
+    refetchInterval: followSmart ? SMART_FOLLOW_MS : false,
+  })
   const { data: smartHistory } = useSmartHistory(
     selectedConfig || undefined,
     smartReport?.timestamp,
