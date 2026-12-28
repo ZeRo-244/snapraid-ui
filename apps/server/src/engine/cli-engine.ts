@@ -16,6 +16,7 @@ import {
 import type { LogManager } from "../snapraid/log-manager.ts";
 import { readRunReport } from "../snapraid/run-report.ts";
 import { findDiskIssues } from "../disks/disk-check.ts";
+import { setDiskPower } from "../disks/disk-power.ts";
 import { DEMO_MODE, demoProbeLog, demoSmartLog, demoStatusLog } from "../system/demo.ts";
 import { parseSnapRaidConfig } from "../config/config-parser.ts";
 import { parseDiffOutput } from "../parsers/diff-parser.ts";
@@ -125,6 +126,8 @@ export const createCliEngine = (logManager: LogManager | null): SnapRaidEngine =
 
     // The log manager finds them in the logs this engine writes
     readLastRuns: () => Promise.resolve(null),
+
+    setDiskPower: (configPath, action, disks) => setDiskPower(action, configPath, disks),
 
     readPowerStates: async (configPath) => {
       if (DEMO_MODE) {

@@ -140,7 +140,7 @@ const fakeDaemon = (options: { exitCode?: Record<string, number>; auth?: string 
     if (path === "/v1/schedule") {
       const { tasks } = JSON.parse(String(init?.body));
       const command = tasks[0].command;
-      if (!["sync", "scrub", "check", "fix", "diff", "smart", "probe"].includes(command)) {
+      if (!["sync", "scrub", "check", "fix", "diff", "smart", "probe", "up", "down"].includes(command)) {
         return json({ success: false, message: "Unrecognized json" }, 400);
       }
       const number = Math.max(...history.map((task) => task.number), active?.number ?? 0) + 1;
@@ -373,4 +373,24 @@ test("daemon engine - a task the daemon never runs does not hang the job", async
   expect(error.message.includes("never ran it")).toBeTruthy();
   expect(engine.currentJob()).toEqual(null);
   expect(engine.lastJob()?.error?.includes("never ran it")).toEqual(true);
+});
+
+test("daemon engine - spin up and down run on the daemon, for the given disks, not as a job", async () => {
+  const daemon = fakeDaemon({ exitCode: { up: 1 } });
+  const bodies: string[] = [];
+  const engine = engineFor({
+    ...daemon,
+    fetchFn: ((input: string, init?: RequestInit) => {
+      if (new URL(input).pathname.endsWith("/v1/schedule")) bodies.push(String(init?.body));
+      return daemon.fetchFn(input, init);
+    }) as typeof fetch,
+  });
+
+  expect(await engine.setDiskPower("/etc/snapraid.conf", "down", ["d1", "parity"])).toEqual(null);
+  expect(JSON.parse(bodies[0])).toEqual({ tasks: [{ command: "down", args: ["-d", "d1", "-d", "parity"] }] });
+  expect([engine.currentJob(), engine.lastJob()]).toEqual([null, null]);
+
+  // The whole array without disks; a failure comes back with SnapRAID's last words
+  expect(await engine.setDiskPower("/etc/snapraid.conf", "up", [])).toEqual("Everything OK");
+  expect(JSON.parse(bodies[1])).toEqual({ tasks: [{ command: "up" }] });
 });

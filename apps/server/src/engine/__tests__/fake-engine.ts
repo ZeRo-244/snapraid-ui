@@ -112,6 +112,7 @@ export const createFakeEngine = (options: FakeEngineOptions = {}): FakeEngine =>
     },
     readDiff: () => Promise.resolve(diff()),
     readLastRuns: () => Promise.resolve(null),
+    setDiskPower: () => Promise.resolve(null),
     readSmart: () => Promise.resolve({ disks: [], rawOutput: "", exitCode: 0 }),
     readPowerStates: () =>
       Promise.resolve({

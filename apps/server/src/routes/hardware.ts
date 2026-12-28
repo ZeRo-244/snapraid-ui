@@ -5,7 +5,7 @@ import { getDataDiskUsage, getParityUsage } from "../disks/parity-usage.ts";
 import { withCrcBaseline } from "../smart/smart-baseline.ts";
 import { getSmartHistory, recordSmartHistory } from "../smart/smart-history.ts";
 import { EngineCommandError, EngineUnsupportedError, getEngine } from "../engine/engine.ts";
-import { type PowerAction, setDiskPower } from "../disks/disk-power.ts";
+import type { PowerAction } from "../disks/disk-power.ts";
 import { controlSelfTests, readSelfTests } from "../smart/smart-selftest.ts";
 import { withWatchedPower } from "../disks/spindown.ts";
 import { currentSpindownMonitor } from "./maintenance.ts";
@@ -111,8 +111,13 @@ hardware.post("/power", async (c) => {
   }
 
   try {
-    const problem = await setDiskPower(action, resolveFromBase(relativePath), disks.map(String));
-    return problem ? c.json({ error: problem }, 500) : c.json({ success: true });
+    const configPath = resolveFromBase(relativePath);
+    const names = disks.map(String);
+    // In daemon mode the daemon runs it, it reaches the devices
+    const problem = await getEngine().setDiskPower(configPath, action, names);
+    if (problem) return c.json({ error: problem }, 500);
+    currentSpindownMonitor()?.notePower(configPath, action, names);
+    return c.json({ success: true });
   } catch (error) {
     return c.json({ error: String(error) }, 500);
   }

@@ -116,6 +116,7 @@ export const buildEngine = (
     readSmart: (configPath) => pick(configPath).readSmart(configPath),
     readPowerStates: (configPath) => pick(configPath).readPowerStates(configPath),
     readLastRuns: (configPath) => pick(configPath).readLastRuns(configPath),
+    setDiskPower: (configPath, action, disks) => pick(configPath).setDiskPower(configPath, action, disks),
   };
 };
 

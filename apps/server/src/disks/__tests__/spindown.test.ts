@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   deviceFromSys,
+  notePowerChange,
   parseDiskstats,
   updateWatchedDisks,
   type WatchedDisk,
@@ -168,4 +169,19 @@ test("deviceFromSys - device numbers of the disk and the partition a mapping sit
   } finally {
     await rm(sys, { recursive: true, force: true });
   }
+});
+
+test("notePowerChange - spinning disks by hand shows on the power display at once", () => {
+  const ASLEEP = 5 * 60_000;
+  const { disks } = updateWatchedDisks(new Map(), devices, stats("10/20", "30/40"), at(0), Infinity, ASLEEP);
+  // Woken by the I/O of the start check: both awake
+  notePowerChange(disks, "/c.conf", "up", [], at(1));
+  expect([...disks.values()].map((disk) => disk.assumedAsleepAt)).toEqual([undefined, undefined]);
+  expect(disks.get("/c.conf|d1")?.lastActivity).toEqual(at(1).toISOString());
+
+  // Only the named disk, only in its config
+  notePowerChange(disks, "/c.conf", "down", ["parity"], at(2));
+  notePowerChange(disks, "/other.conf", "down", [], at(2));
+  expect([disks.get("/c.conf|d1")?.assumedAsleepAt, disks.get("/c.conf|parity")?.assumedAsleepAt])
+    .toEqual([undefined, at(2).toISOString()]);
 });

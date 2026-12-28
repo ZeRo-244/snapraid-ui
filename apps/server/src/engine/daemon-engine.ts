@@ -21,6 +21,7 @@ import type {
   SnapRaidStatus,
 } from "@shared/types.ts";
 import { parseRunReport, type RunReport } from "../snapraid/run-report.ts";
+import type { PowerAction } from "../disks/disk-power.ts";
 import {
   EngineBusyError,
   type JobOutcome,
@@ -487,7 +488,7 @@ export const createDaemonEngine = (options: DaemonEngineOptions): SnapRaidEngine
    * Queue a command and follow it to the end, reporting new messages and progress
    */
   const runTask = async (
-    command: SnapRaidCommand,
+    command: SnapRaidCommand | PowerAction,
     args: string[],
     onMessages: (text: string) => void,
   ): Promise<DaemonTask> => {
@@ -657,6 +658,15 @@ export const createDaemonEngine = (options: DaemonEngineOptions): SnapRaidEngine
     },
 
     readLastRuns: async () => toLastRuns((await tasks()).history),
+
+    // The daemon reaches the devices, the UI's container may not; `up` and `down` take SnapRAID's
+    // lock like a job, so not while one runs
+    setDiskPower: async (_configPath, action, disks) => {
+      requireIdle();
+      const task = await runTask(action, disks.flatMap((disk) => ["-d", disk]), () => {});
+      if (task.status === "terminated" && task.exit_code === 0) return null;
+      return task.messages?.at(-1)?.text ?? `snapraid ${action} failed (exit code ${task.exit_code ?? "none"})`;
+    },
 
     readPowerStates: async (): Promise<ProbeReport> => ({
       disks: toPowerStates(await client.get<DaemonDisks>("/v2/disks")),

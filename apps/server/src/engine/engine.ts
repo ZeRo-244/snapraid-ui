@@ -15,6 +15,7 @@ import type {
   SnapRaidStatus,
 } from "@shared/types.ts";
 import type { RunReport } from "../snapraid/run-report.ts";
+import type { PowerAction } from "../disks/disk-power.ts";
 
 export interface JobRequest {
   command: SnapRaidCommand;
@@ -72,6 +73,11 @@ export interface SnapRaidEngine {
   readPowerStates(configPath: string): Promise<ProbeReport>;
   /** The last sync and scrub when the engine keeps them itself; null: read them from the UI's logs */
   readLastRuns(configPath: string): Promise<LastRuns | null>;
+  /**
+   * Spin disks up or down, all of the array without disks; resolves with SnapRAID's last words when
+   * it failed. Not a job: it takes seconds
+   */
+  setDiskPower(configPath: string, action: PowerAction, disks: string[]): Promise<string | null>;
 }
 
 /**
@@ -135,6 +141,7 @@ export const wrapJobs = (
   readSmart: (configPath) => engine.readSmart(configPath),
   readPowerStates: (configPath) => engine.readPowerStates(configPath),
   readLastRuns: (configPath) => engine.readLastRuns(configPath),
+  setDiskPower: (configPath, action, disks) => engine.setDiskPower(configPath, action, disks),
 });
 
 /**
@@ -156,4 +163,5 @@ export const activeEngine: SnapRaidEngine = {
   readSmart: (configPath) => getEngine().readSmart(configPath),
   readPowerStates: (configPath) => getEngine().readPowerStates(configPath),
   readLastRuns: (configPath) => getEngine().readLastRuns(configPath),
+  setDiskPower: (configPath, action, disks) => getEngine().setDiskPower(configPath, action, disks),
 };

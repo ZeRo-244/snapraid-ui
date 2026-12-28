@@ -141,6 +141,29 @@ export const withWatchedPower = (report: ProbeReport, status: SpindownStatus, co
 export type DeviceNodes = (configPath: string) => Promise<Array<{ diskName: string; device: string }>>;
 
 /**
+ * Disks spun up or down by hand: down shows them asleep at once, up awake (the read that spins a
+ * disk up also moves its counters, this only makes it visible before the next check)
+ */
+export const notePowerChange = (
+  watched: Map<string, WatchedDisk>,
+  configPath: string,
+  action: "up" | "down",
+  disks: string[],
+  now: Date,
+): void => {
+  for (const entry of watched.values()) {
+    if (entry.configPath !== configPath || (disks.length > 0 && !disks.includes(entry.disk))) continue;
+    if (action === "down") {
+      entry.assumedAsleepAt = now.toISOString();
+    } else {
+      entry.assumedAsleepAt = undefined;
+      entry.spunDownAt = undefined;
+      entry.lastActivity = now.toISOString();
+    }
+  }
+};
+
+/**
  * Watches the disks of the enabled configs and spins them down once idle
  */
 export const createSpindownMonitor = (isBusy: () => boolean, deviceNodes?: DeviceNodes) => {
@@ -263,6 +286,13 @@ export const createSpindownMonitor = (isBusy: () => boolean, deviceNodes?: Devic
     refresh: () => {
       devices = null;
       tick();
+    },
+    // Disks spun up or down by hand: `down` makes no I/O the watch could see, so the power display
+    // would show them awake until the idle time is over. No disks means the whole array.
+    notePower: (configPath: string, action: "up" | "down", disks: string[]) => {
+      notePowerChange(watched, configPath, action, disks, new Date());
+      const names = disks.length > 0 ? disks.join(", ") : "all disks";
+      console.log(action === "down" ? `💤 ${names} spun down by hand` : `⚡ ${names} spun up by hand`);
     },
     status: async (): Promise<SpindownStatus> => {
       const { spindown, powerDisplay } = await loadMaintenanceSettings();
