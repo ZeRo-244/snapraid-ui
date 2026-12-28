@@ -111,6 +111,7 @@ export const buildEngine = (
         .filter((job) => job !== null)
         .sort((a, b) => b.finishedAt.localeCompare(a.finishedAt))[0] ?? null,
     onProgress: (listener) => engines.forEach((engine) => engine.onProgress(listener)),
+    onAdoptedEnd: (listener) => engines.forEach((engine) => engine.onAdoptedEnd(listener)),
     readStatus: (configPath) => pick(configPath).readStatus(configPath),
     readDiff: (configPath) => pick(configPath).readDiff(configPath),
     readSmart: (configPath) => pick(configPath).readSmart(configPath),

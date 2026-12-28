@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { assertRejects } from "../../__tests__/assert-error.ts";
 import type { JobProgress } from "@shared/types.ts";
-import { EngineBusyError } from "../engine.ts";
+import { type AdoptedJobEnd, EngineBusyError } from "../engine.ts";
 import {
   createDaemonEngine,
   type DaemonArray,
@@ -104,14 +104,28 @@ interface Task {
 /**
  * A daemon stand-in: scheduled tasks go queued -> processing (50 %) -> terminated, one step per /v1/tasks poll
  */
-const fakeDaemon = (options: { exitCode?: Record<string, number>; auth?: string } = {}) => {
+const fakeDaemon = (
+  options: {
+    exitCode?: Record<string, number>;
+    auth?: string;
+    // A task running before the engine starts, for so many task list reads
+    running?: { command: string; reads: number };
+  } = {},
+) => {
   const requests: string[] = [];
   const history: Task[] = [{ number: 4, command: "read", status: "terminated", exit_code: 0, messages: [] }];
-  let active: Task | null = null;
+  let active: Task | null = options.running
+    ? { number: 5, command: options.running.command, status: "processing", progress: 30, messages: [] }
+    : null;
+  let holdReads = options.running?.reads ?? 0;
   let stopped = false;
 
   const advance = () => {
     if (!active) return;
+    if (active.status === "processing" && holdReads > 0 && !stopped) {
+      holdReads -= 1;
+      return;
+    }
     if (active.status === "queued") {
       active.status = "processing";
       active.progress = 50;
@@ -393,4 +407,46 @@ test("daemon engine - spin up and down run on the daemon, for the given disks, n
   // The whole array without disks; a failure comes back with SnapRAID's last words
   expect(await engine.setDiskPower("/etc/snapraid.conf", "up", [])).toEqual("Everything OK");
   expect(JSON.parse(bodies[1])).toEqual({ tasks: [{ command: "up" }] });
+});
+
+test("daemon engine - a scrub the daemon already runs becomes the current job", async () => {
+  const daemon = fakeDaemon({ running: { command: "scrub", reads: 6 } });
+  // Real waits, so the test sees the job while it is followed
+  const engine = engineFor(daemon, { sleep: () => new Promise((resolve) => setTimeout(resolve, 1)) });
+  const ends: AdoptedJobEnd[] = [];
+  engine.onAdoptedEnd((end) => ends.push(end));
+  const settle = async (done: () => boolean) => {
+    for (let i = 0; i < 200 && !done(); i += 1) await new Promise((resolve) => setTimeout(resolve, 1));
+  };
+
+  // The first question starts the lookup
+  expect(engine.currentJob()).toEqual(null);
+  await settle(() => engine.currentJob() !== null);
+  expect(engine.currentJob()).toMatchObject({ command: "scrub", processId: "daemon-5" });
+  // Nothing else starts meanwhile
+  await expect(engine.runJob({ command: "sync", configPath: "/etc/snapraid.conf" })).rejects.toThrow();
+
+  await settle(() => engine.lastJob() !== null);
+  expect(engine.lastJob()).toMatchObject({ command: "scrub", processId: "daemon-5", exitCode: 0, aborted: false });
+  expect(engine.currentJob()).toEqual(null);
+
+  // Nobody awaits its runJob: the end goes to the listener, to record and notify it
+  expect(ends).toHaveLength(1);
+  expect(ends[0].command).toEqual("scrub");
+  expect(ends[0].outcome.report.result).toEqual("ok");
+  expect(ends[0].outcome.output).toMatchObject({ exitCode: 0, aborted: false });
+});
+
+test("daemon engine - an adopted job can be aborted", async () => {
+  const daemon = fakeDaemon({ running: { command: "scrub", reads: 50 } });
+  const engine = engineFor(daemon, { sleep: () => new Promise((resolve) => setTimeout(resolve, 1)) });
+  const settle = async (done: () => boolean) => {
+    for (let i = 0; i < 200 && !done(); i += 1) await new Promise((resolve) => setTimeout(resolve, 1));
+  };
+  engine.currentJob();
+  await settle(() => engine.currentJob() !== null);
+  expect(engine.abortJob("daemon-5")).toEqual(true);
+  await settle(() => engine.lastJob() !== null);
+  expect(engine.lastJob()).toMatchObject({ command: "scrub", aborted: true });
+  expect(daemon.requests.includes("POST /v1/stop")).toBeTruthy();
 });

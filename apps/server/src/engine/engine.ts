@@ -33,6 +33,13 @@ export interface JobOutcome {
   degraded?: string[];     // smart: disks on a filesystem running degraded with a missing device
 }
 
+// A job the engine did not start itself (it was running already when it was picked up) has ended
+export interface AdoptedJobEnd {
+  command: SnapRaidCommand;
+  configPath: string;
+  outcome: JobOutcome;
+}
+
 export interface StatusReading {
   status: SnapRaidStatus;  // With the disk issues
   exitCode: number | null;
@@ -63,6 +70,8 @@ export interface SnapRaidEngine {
   currentOutput(): string;
   lastJob(): FinishedJob | null;
   onProgress(listener: (job: RunningJob, progress: JobProgress) => void): void;
+  /** The end of a job this engine picked up instead of starting it; nobody awaits its runJob */
+  onAdoptedEnd(listener: (end: AdoptedJobEnd) => void): void;
 
   /** The array as the content file describes it. Throws EngineBusyError while SnapRAID is locked */
   readStatus(configPath: string): Promise<StatusReading>;
@@ -136,6 +145,7 @@ export const wrapJobs = (
   currentOutput: () => engine.currentOutput(),
   lastJob: () => engine.lastJob(),
   onProgress: (listener) => engine.onProgress(listener),
+  onAdoptedEnd: (listener) => engine.onAdoptedEnd(listener),
   readStatus: (configPath) => engine.readStatus(configPath),
   readDiff: (configPath) => engine.readDiff(configPath),
   readSmart: (configPath) => engine.readSmart(configPath),
@@ -158,6 +168,7 @@ export const activeEngine: SnapRaidEngine = {
   currentOutput: () => getEngine().currentOutput(),
   lastJob: () => getEngine().lastJob(),
   onProgress: (listener) => getEngine().onProgress(listener),
+  onAdoptedEnd: (listener) => getEngine().onAdoptedEnd(listener),
   readStatus: (configPath) => getEngine().readStatus(configPath),
   readDiff: (configPath) => getEngine().readDiff(configPath),
   readSmart: (configPath) => getEngine().readSmart(configPath),

@@ -75,6 +75,8 @@ export const createCliEngine = (logManager: LogManager | null): SnapRaidEngine =
     currentOutput: getCurrentOutput,
     lastJob: getLastJob,
     onProgress: setProgressListener,
+    // It only runs the jobs it started itself
+    onAdoptedEnd: () => {},
 
     readStatus: async (configPath) => {
       // A running job holds SnapRAID's lock, status would only fail with a fatal error

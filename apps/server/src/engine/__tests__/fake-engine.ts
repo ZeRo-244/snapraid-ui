@@ -104,6 +104,7 @@ export const createFakeEngine = (options: FakeEngineOptions = {}): FakeEngine =>
     currentOutput: () => "",
     lastJob: () => last,
     onProgress: () => {},
+    onAdoptedEnd: () => {},
 
     readStatus: () => {
       if (current) return Promise.reject(new EngineBusyError("job"));

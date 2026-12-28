@@ -2,6 +2,7 @@ import { startMonthlyReport } from "./notifications/monthly-report.ts";
 import { sendReport } from "./notifications/send-report.ts";
 import { loadNotificationSettings } from "./notifications/notifications.ts";
 import { recordRun } from "./snapraid/run-history.ts";
+import { notifyManualRun } from "./notifications/notification-events.ts";
 import type { Server } from "bun";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -154,6 +155,21 @@ const main = async (): Promise<void> => {
     // Progress comes from the job's log or the daemon's task, not its output, so it is sent on its own
     next.onProgress((job, progress) =>
       broadcast({ type: "progress", command: job.command, processId: job.processId, progress })
+    );
+    // A job picked up after a restart: what the one waiting for it would have done, it ran by hand
+    next.onAdoptedEnd(({ command, configPath, outcome }) =>
+      void (async () => {
+        await recordRun({ command, configPath, result: outcome.report.result });
+        broadcast({
+          type: "complete",
+          command,
+          processId: next.lastJob()?.processId,
+          exitCode: outcome.output.exitCode,
+          aborted: outcome.output.aborted,
+          timestamp: outcome.output.timestamp,
+        });
+        await notifyManualRun(configPath, outcome.report);
+      })().catch((error) => console.error("Finishing a picked-up job failed:", error))
     );
     setEngine(withRunHistory(withRememberedDiffs(withRestoredOwnership(next))));
   };

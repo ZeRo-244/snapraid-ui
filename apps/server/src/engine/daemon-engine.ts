@@ -22,7 +22,9 @@ import type {
 } from "@shared/types.ts";
 import { parseRunReport, type RunReport } from "../snapraid/run-report.ts";
 import type { PowerAction } from "../disks/disk-power.ts";
+import { resolveFromBase } from "../config/config.ts";
 import {
+  type AdoptedJobEnd,
   EngineBusyError,
   type JobOutcome,
   type JobRequest,
@@ -47,7 +49,14 @@ export interface DaemonEngineOptions extends DaemonConnection {
   pollMs?: number;
   readLog?: (path: string) => Promise<string>; // The task's SnapRAID log, when the daemon runs on this machine
   sleep?: (ms: number) => Promise<void>;
+  configPath?: string;       // The config the daemon serves, for a running task this engine picks up
 }
+
+// Jobs the daemon may be running without this engine having started them (it restarted meanwhile,
+// another client scheduled them); short tasks such as a status read's diff are left alone
+const ADOPTED_COMMANDS = new Set(["sync", "scrub", "check", "fix"]);
+// How often asking for the current job also looks for such a task on the daemon
+const ADOPT_CHECK_MS = 5000;
 
 // ====================
 // The daemon's JSON, only the fields used here
@@ -464,6 +473,10 @@ export const createDaemonEngine = (options: DaemonEngineOptions): SnapRaidEngine
   const sleep = options.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   const readLog = options.readLog ?? ((path: string) => readFile(path, "utf8"));
   const { fallback } = options;
+  const configPath = options.configPath ? resolveFromBase(options.configPath) : "";
+  let ownTasks = 0; // runTask calls in flight; their tasks are this engine's own
+  let adopting = false;
+  let lastAdoptCheck = 0;
 
   const state = {
     current: null as RunningJob | null,
@@ -472,6 +485,7 @@ export const createDaemonEngine = (options: DaemonEngineOptions): SnapRaidEngine
     last: null as FinishedJob | null,
     abortRequested: false,
     onProgress: null as ((job: RunningJob, progress: JobProgress) => void) | null,
+    onAdoptedEnd: null as ((end: AdoptedJobEnd) => void) | null,
   };
 
   const tasks = () => client.get<DaemonTasks>("/v1/tasks");
@@ -488,6 +502,19 @@ export const createDaemonEngine = (options: DaemonEngineOptions): SnapRaidEngine
    * Queue a command and follow it to the end, reporting new messages and progress
    */
   const runTask = async (
+    command: SnapRaidCommand | PowerAction,
+    args: string[],
+    onMessages: (text: string) => void,
+  ): Promise<DaemonTask> => {
+    ownTasks += 1;
+    try {
+      return await scheduleAndFollow(command, args, onMessages);
+    } finally {
+      ownTasks -= 1;
+    }
+  };
+
+  const scheduleAndFollow = async (
     command: SnapRaidCommand | PowerAction,
     args: string[],
     onMessages: (text: string) => void,
@@ -598,6 +625,100 @@ export const createDaemonEngine = (options: DaemonEngineOptions): SnapRaidEngine
     if (state.current || fallback.currentJob()) throw new EngineBusyError("job");
   };
 
+  // The daemon's time without a zone is its local time, the same as this machine's
+  const isoOf = (time: string | undefined) => {
+    const date = time ? new Date(time) : new Date();
+    return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+  };
+
+  /**
+   * A sync, scrub, check or fix the daemon runs without this engine having started it becomes the
+   * current job: progress, output, abort and its end, like one started here
+   */
+  const adoptRunning = async () => {
+    adopting = true;
+    let adopted: number | null = null;
+    try {
+      if (state.current || ownTasks > 0 || fallback.currentJob()) return;
+      const running = (await tasks()).active.find((task) =>
+        ADOPTED_COMMANDS.has(task.command) && !FINISHED.has(task.status)
+      );
+      if (!running || state.current || ownTasks > 0) return;
+      const command = running.command as SnapRaidCommand;
+      adopted = running.number;
+      state.current = {
+        command,
+        configPath,
+        startTime: isoOf(running.started_at ?? running.scheduled_at),
+        processId: `daemon-${running.number}`,
+        ...(running.log_file ? { logFile: running.log_file.replace(/^.*\//, "") } : {}),
+      };
+      state.number = running.number;
+      state.output = "";
+      state.abortRequested = false;
+      console.log(`Following ${command} (daemon task ${running.number}), it was running already`);
+
+      let seenMessages = 0;
+      while (true) {
+        const list = await tasks();
+        const task = [...list.active, ...list.history].find((entry) => entry.number === adopted);
+        if (!task) break;
+        const activity = await client.get<DaemonTask>("/v1/activity");
+        const live = activity?.number === task.number ? activity : task;
+        const messages = live.messages ?? [];
+        if (messages.length > seenMessages) {
+          state.output = (state.output + messages.slice(seenMessages).map((message) => `${message.text}\n`).join(""))
+            .slice(-64 * 1024);
+          seenMessages = messages.length;
+        }
+        const progress = toProgress(live);
+        if (progress && state.current) {
+          state.current = { ...state.current, progress };
+          state.onProgress?.(state.current, progress);
+        }
+        if (FINISHED.has(task.status)) {
+          const aborted = state.abortRequested || task.status !== "terminated";
+          state.last = {
+            command,
+            processId: `daemon-${task.number}`,
+            exitCode: task.exit_code ?? null,
+            aborted,
+            finishedAt: isoOf(task.finished_at),
+          };
+          // The same result a job started here reports, for those that record and notify it
+          const log = await readTaskLog(task);
+          const logFile = task.log_file?.replace(/^.*\//, "");
+          state.onAdoptedEnd?.({
+            command,
+            configPath,
+            outcome: {
+              output: {
+                command: `snapraid ${command}`,
+                output: state.output,
+                timestamp: state.current?.startTime ?? isoOf(undefined),
+                exitCode: task.exit_code ?? null,
+                aborted,
+                ...(log && task.log_file ? { logPath: task.log_file } : {}),
+              },
+              report: { ...toRunReport(command, task, aborted, log), ...(logFile ? { logFile } : {}) },
+            },
+          });
+          break;
+        }
+        await sleep(pollMs);
+      }
+    } catch (error) {
+      console.error("Following the daemon's running task failed:", error);
+    } finally {
+      if (adopted !== null && state.number === adopted) {
+        state.current = null;
+        state.number = null;
+        state.output = "";
+      }
+      adopting = false;
+    }
+  };
+
   return {
     kind: "daemon",
 
@@ -616,12 +737,22 @@ export const createDaemonEngine = (options: DaemonEngineOptions): SnapRaidEngine
       }
       return fallback.abortJob(processId);
     },
-    currentJob: () => state.current ?? fallback.currentJob(),
+    currentJob: () => {
+      // Asked often (dashboard, spindown): now and then also look for a job the daemon already runs
+      if (!state.current && !adopting && ownTasks === 0 && Date.now() - lastAdoptCheck >= ADOPT_CHECK_MS) {
+        lastAdoptCheck = Date.now();
+        void adoptRunning();
+      }
+      return state.current ?? fallback.currentJob();
+    },
     currentOutput: () => (state.current ? state.output : fallback.currentOutput()),
     lastJob: () => {
       const other = fallback.lastJob();
       if (!state.last || !other) return state.last ?? other;
       return state.last.finishedAt > other.finishedAt ? state.last : other;
+    },
+    onAdoptedEnd: (listener) => {
+      state.onAdoptedEnd = listener;
     },
     onProgress: (listener) => {
       state.onProgress = listener;
