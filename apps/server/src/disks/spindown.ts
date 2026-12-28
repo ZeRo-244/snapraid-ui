@@ -140,6 +140,28 @@ export const withWatchedPower = (report: ProbeReport, status: SpindownStatus, co
 // Disk name and device node of each disk in a config, from the engine (snapraid-daemon knows them)
 export type DeviceNodes = (configPath: string) => Promise<Array<{ diskName: string; device: string }>>;
 
+// Local time of day (the container's TZ), for log lines next to hd-idle's
+const clock = (iso: string) => new Date(iso).toTimeString().slice(0, 8);
+
+/**
+ * Log lines for the power display's changes between two checks, to compare with the tool that
+ * really spins the disks (hd-idle's log): asleep after the idle time, awake on I/O
+ */
+export const powerDisplayChanges = (
+  previous: Map<string, WatchedDisk>,
+  next: Map<string, WatchedDisk>,
+): string[] =>
+  [...next.entries()].flatMap(([key, disk]) => {
+    const before = previous.get(key);
+    const name = `${disk.disk} (${disk.device})`;
+    if (!before) return disk.assumedAsleepAt ? [`💤 ${name} shown asleep: first check since the start`] : [];
+    if (!before.assumedAsleepAt && disk.assumedAsleepAt) {
+      return [`💤 ${name} shown asleep: no I/O since ${clock(disk.lastActivity)}`];
+    }
+    if (before.assumedAsleepAt && !disk.assumedAsleepAt) return [`⚡ ${name} shown awake: I/O seen`];
+    return [];
+  });
+
 /**
  * Disks spun up or down by hand: down shows them asleep at once, up awake (the read that spins a
  * disk up also moves its counters, this only makes it visible before the next check)
@@ -259,6 +281,7 @@ export const createSpindownMonitor = (isBusy: () => boolean, deviceNodes?: Devic
         spindown.idleMinutes * 60_000,
         powerDisplay.enabled ? powerDisplay.idleSeconds * 1000 : undefined,
       );
+      if (powerDisplay.enabled) powerDisplayChanges(watched, result.disks).forEach((line) => console.log(line));
       watched = result.disks;
       error = undefined;
       if (!spindown.enabled) return;

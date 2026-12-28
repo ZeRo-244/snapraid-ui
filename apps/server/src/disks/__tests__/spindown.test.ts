@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   deviceFromSys,
   notePowerChange,
+  powerDisplayChanges,
   parseDiskstats,
   updateWatchedDisks,
   type WatchedDisk,
@@ -184,4 +185,27 @@ test("notePowerChange - spinning disks by hand shows on the power display at onc
   notePowerChange(disks, "/other.conf", "down", [], at(2));
   expect([disks.get("/c.conf|d1")?.assumedAsleepAt, disks.get("/c.conf|parity")?.assumedAsleepAt])
     .toEqual([undefined, at(2).toISOString()]);
+});
+
+test("powerDisplayChanges - a log line when the display shows a disk asleep or awake", () => {
+  const ASLEEP = 5 * 60_000;
+  const check = (previous: Map<string, WatchedDisk>, sda1: string, sdb: string, minutes: number) =>
+    updateWatchedDisks(previous, devices, stats(sda1, sdb), at(minutes), Infinity, ASLEEP).disks;
+  const time = (minutes: number) => at(minutes).toTimeString().slice(0, 8);
+
+  const first = check(new Map(), "10/20", "30/40", 0);
+  expect(powerDisplayChanges(new Map(), first)).toEqual([
+    "💤 d1 (/dev/sda) shown asleep: first check since the start",
+    "💤 parity (/dev/sdb) shown asleep: first check since the start",
+  ]);
+
+  const written = check(first, "10/20", "31/40", 1);
+  expect(powerDisplayChanges(first, written)).toEqual(["⚡ parity (/dev/sdb) shown awake: I/O seen"]);
+
+  // Nothing changes, nothing is logged
+  const same = check(written, "10/20", "31/40", 2);
+  expect(powerDisplayChanges(written, same)).toEqual([]);
+
+  const quiet = check(same, "10/20", "31/40", 6);
+  expect(powerDisplayChanges(same, quiet)).toEqual([`💤 parity (/dev/sdb) shown asleep: no I/O since ${time(1)}`]);
 });
