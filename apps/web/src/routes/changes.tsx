@@ -22,7 +22,12 @@ import {
   TableRow,
 } from '../components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs'
-import { useCheckRead, useLastRead, useSchedules } from '../hooks/queries'
+import {
+  useCheckRead,
+  useLastRead,
+  useLastRuns,
+  useSchedules,
+} from '../hooks/queries'
 import { useAppShell } from '../hooks/useAppShell'
 import { useJob } from '../hooks/useJob'
 import { useSelectedConfig } from '../hooks/useSelectedConfig'
@@ -79,6 +84,7 @@ function ChangesPage() {
   const running = last.data?.running ?? null
   const checking = check.isPending || !!running
   const checkedAt = last.data?.result?.timestamp
+  const { data: lastRuns } = useLastRuns(selectedConfig || undefined)
   // A diff without changes counts on the dashboard: the sync is not overdue then (#92)
   const queryClient = useQueryClient()
   useEffect(() => {
@@ -109,6 +115,7 @@ function ChangesPage() {
           checkedAt={checkedAt}
           durationMs={last.data?.durationMs}
           running={running}
+          lastSync={lastRuns?.sync?.timestamp}
         />
         <ChangesContent
           configPath={selectedConfig}

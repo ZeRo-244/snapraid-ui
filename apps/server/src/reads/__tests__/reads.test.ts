@@ -99,9 +99,10 @@ describe("read tracker", () => {
     expect(tracker.running()).toHaveLength(0);
   });
 
-  test("a file list is followed but not kept", async () => {
+  test("a file list is kept like the others", async () => {
     const { tracker, saved } = memoryTracker();
-    await tracker.track("list", "/cfg/a.conf", async () => "files");
-    expect(saved).toEqual({});
+    await tracker.track("list", "/cfg/a.conf", async () => ({ timestamp: "t", files: [] }));
+    expect(Object.keys(saved.list ?? {})).toEqual(["/cfg/a.conf"]);
+    expect((await tracker.last("list", "/cfg/a.conf"))?.result).toEqual({ timestamp: "t", files: [] });
   });
 });

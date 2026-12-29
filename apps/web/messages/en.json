@@ -1609,5 +1609,7 @@
   "reads_check_now": "Check now",
   "reads_stopped": "Stopped, the previous result stays",
   "server_error_read_aborted": "Stopped by hand",
-  "server_error_read_not_running": "It is not running anymore"
+  "server_error_read_not_running": "It is not running anymore",
+  "reads_never_checked_list": "Not listed yet. Listing reads the whole content file and takes a minute or more; the list stays here until the next one, browsing and searching it touch no disk.",
+  "reads_outdated": "A sync ran after this ({when}): check again for the current state."
 }

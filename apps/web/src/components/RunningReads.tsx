@@ -98,10 +98,13 @@ export function ReadState({
   checkedAt,
   durationMs,
   running,
+  lastSync,
 }: {
   checkedAt: string | undefined
   durationMs: number | null | undefined
   running: RunningRead | null | undefined
+  // When the last sync ran: one after the check changed what it shows
+  lastSync?: string | null
 }) {
   const now = useNow(!!running)
   const locale = getLocale()
@@ -122,11 +125,20 @@ export function ReadState({
   if (!checkedAt) return null
   const when = formatDate(checkedAt)
   const ago = formatRelativeTime(checkedAt, locale)
+  const outdated =
+    !!lastSync && new Date(lastSync).getTime() > new Date(checkedAt).getTime()
   return (
-    <p className="text-sm text-muted-foreground">
-      {durationMs != null
-        ? m.reads_checked({ when, ago, duration: formatDuration(durationMs) })
-        : m.reads_checked_no_duration({ when, ago })}
-    </p>
+    <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+      <p>
+        {durationMs != null
+          ? m.reads_checked({ when, ago, duration: formatDuration(durationMs) })
+          : m.reads_checked_no_duration({ when, ago })}
+      </p>
+      {outdated && lastSync && (
+        <p className="text-amber-600 dark:text-amber-400">
+          {m.reads_outdated({ when: formatDate(lastSync) })}
+        </p>
+      )}
+    </div>
   )
 }

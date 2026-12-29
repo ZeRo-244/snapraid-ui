@@ -1595,5 +1595,7 @@
   "reads_check_now": "Jetzt prüfen",
   "reads_stopped": "Gestoppt, das vorige Ergebnis bleibt",
   "server_error_read_aborted": "Von Hand gestoppt",
-  "server_error_read_not_running": "Läuft nicht mehr"
+  "server_error_read_not_running": "Läuft nicht mehr",
+  "reads_never_checked_list": "Noch nicht gelistet. Das Listen liest die ganze Content-Datei und dauert eine Minute oder länger; die Liste bleibt bis zur nächsten hier, Durchsuchen und Blättern berühren keine Platte.",
+  "reads_outdated": "Danach lief ein Sync ({when}): für den aktuellen Stand erneut prüfen."
 }

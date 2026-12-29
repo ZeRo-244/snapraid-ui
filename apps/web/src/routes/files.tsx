@@ -1,9 +1,5 @@
 import type { SnapRaidFileInfo } from '@shared/types'
-import {
-  keepPreviousData,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import {
   AlertTriangle,
@@ -17,8 +13,9 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ConfigBar } from '../components/ConfigBar'
-import { errorMessage } from '../components/Feedback'
+import { errorMessage, useFeedback } from '../components/Feedback'
 import { PageLayout } from '../components/PageLayout'
+import { ReadState } from '../components/RunningReads'
 import { LoadingHint } from '../components/Skeleton'
 import { Alert, AlertDescription } from '../components/ui/alert'
 import { Badge } from '../components/ui/badge'
@@ -33,9 +30,14 @@ import {
   TableHeader,
   TableRow,
 } from '../components/ui/table'
+import { useCheckRead, useLastRead, useLastRuns } from '../hooks/queries'
 import { useJob } from '../hooks/useJob'
 import { useSelectedConfig } from '../hooks/useSelectedConfig'
-import { getProtectedFolder, searchProtectedFiles } from '../lib/api/snapraid'
+import {
+  getProtectedFolder,
+  ReadStoppedError,
+  searchProtectedFiles,
+} from '../lib/api/snapraid'
 import { folderTrail } from '../lib/protected-files'
 import { cn, formatBytes } from '../lib/utils'
 import * as m from '../paraglide/messages'
@@ -48,12 +50,12 @@ export const Route = createFileRoute('/files')({
 // Typing waits this long before the server searches
 const SEARCH_DELAY_MS = 200
 
-const useProtectedFolder = (config: string, folder: string) =>
+// Folders and searches come from the list the server kept (`listedAt`), they touch no disk
+const useProtectedFolder = (config: string, listedAt: string, folder: string) =>
   useQuery({
-    queryKey: ['protected-files', config, 'folder', folder],
-    // list reads only the content file, no disk spins up
+    queryKey: ['protected-files', config, listedAt, 'folder', folder],
     queryFn: () => getProtectedFolder(config, folder),
-    enabled: !!config,
+    enabled: !!config && !!listedAt,
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
     retry: false,
@@ -71,8 +73,23 @@ const useDebounced = (value: string) => {
 function FilesPage() {
   const { selectedConfig } = useSelectedConfig()
   const job = useJob()
-  const queryClient = useQueryClient()
-  const list = useProtectedFolder(selectedConfig, '')
+  // list loads the whole content file (on the data disks it spins them up): only on request. The
+  // page shows the kept list until the next.
+  const last = useLastRead('list', selectedConfig || undefined)
+  const check = useCheckRead('list', selectedConfig || undefined)
+  const { data: lastRuns } = useLastRuns(selectedConfig || undefined)
+  const { toast } = useFeedback()
+  const runCheck = () =>
+    check.mutate(undefined, {
+      onError: (error) =>
+        error instanceof ReadStoppedError
+          ? toast.info(m.reads_stopped())
+          : toast.error(m.files_error({ error: errorMessage(error) })),
+    })
+  const running = last.data?.running ?? null
+  const checking = check.isPending || !!running
+  const listedAt = last.data?.result?.timestamp ?? ''
+  const list = useProtectedFolder(selectedConfig, listedAt, '')
 
   return (
     <PageLayout
@@ -82,33 +99,47 @@ function FilesPage() {
         selectedConfig && (
           <Button
             variant="outline"
-            onClick={() =>
-              queryClient.invalidateQueries({
-                queryKey: ['protected-files', selectedConfig],
-              })
-            }
-            disabled={list.isFetching || job.isRunning}
+            onClick={runCheck}
+            disabled={checking || job.isRunning}
           >
-            <RefreshCw
-              className={cn('size-4', list.isFetching && 'animate-spin')}
-            />
+            <RefreshCw className={cn('size-4', checking && 'animate-spin')} />
             {m.recovery_refresh()}
           </Button>
         )
       }
     >
       <ConfigBar>
-        {list.isLoading ? (
+        <ReadState
+          checkedAt={listedAt || undefined}
+          durationMs={last.data?.durationMs}
+          running={running}
+          lastSync={lastRuns?.sync?.timestamp}
+        />
+        {last.isLoading || (checking && !listedAt) || list.isLoading ? (
           <LoadingHint>{m.files_loading()}</LoadingHint>
-        ) : list.error ? (
+        ) : last.error || list.error ? (
           <Alert variant="destructive">
             <AlertTriangle />
             <AlertDescription>
-              {m.files_error({ error: errorMessage(list.error) })}
+              {m.files_error({ error: errorMessage(last.error ?? list.error) })}
             </AlertDescription>
           </Alert>
+        ) : !listedAt ? (
+          <Card className="flex flex-col items-start gap-3 p-6">
+            <p className="text-sm text-muted-foreground">
+              {m.reads_never_checked_list()}
+            </p>
+            <Button onClick={runCheck} disabled={job.isRunning}>
+              <Search className="size-4" />
+              {m.reads_check_now()}
+            </Button>
+          </Card>
         ) : (
-          <FilesContent key={selectedConfig} config={selectedConfig} />
+          <FilesContent
+            key={selectedConfig}
+            config={selectedConfig}
+            listedAt={listedAt}
+          />
         )}
       </ConfigBar>
     </PageLayout>
@@ -156,13 +187,19 @@ const FileTable = ({
   </div>
 )
 
-function FilesContent({ config }: { config: string }) {
+function FilesContent({
+  config,
+  listedAt,
+}: {
+  config: string
+  listedAt: string
+}) {
   const [search, setSearch] = useState('')
   const needle = useDebounced(search).trim()
   const [folder, setFolder] = useState('')
-  const { data: view } = useProtectedFolder(config, folder)
+  const { data: view } = useProtectedFolder(config, listedAt, folder)
   const { data: found, error: searchError } = useQuery({
-    queryKey: ['protected-files', config, 'search', needle],
+    queryKey: ['protected-files', config, listedAt, 'search', needle],
     queryFn: () => searchProtectedFiles(config, needle),
     enabled: !!needle,
     placeholderData: keepPreviousData,

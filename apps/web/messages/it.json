@@ -1510,5 +1510,7 @@
   "reads_check_now": "Controlla ora",
   "reads_stopped": "Fermato, resta il risultato precedente",
   "server_error_read_aborted": "Fermato a mano",
-  "server_error_read_not_running": "Non è più in esecuzione"
+  "server_error_read_not_running": "Non è più in esecuzione",
+  "reads_never_checked_list": "Non ancora elencati. L'elenco legge l'intero file content e richiede un minuto o più; resta qui fino al prossimo, sfogliarlo e cercarvi non toccano nessun disco.",
+  "reads_outdated": "Dopo questo è stato eseguito un sync ({when}): controlla di nuovo per lo stato attuale."
 }

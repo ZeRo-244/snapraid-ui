@@ -1,16 +1,18 @@
 // The files the last sync protected, for "Is my file protected?" and browsing the folders. A big
 // array lists hundreds of thousands of files: the list stays here, in memory while someone looks at
-// it, and the browser gets one folder or the first matches of a search.
-import { stat } from "node:fs/promises";
+// it (kept until the next list), and the browser gets one folder or the first matches of a search.
 import type {
   FolderEntry,
+  LastRead,
   ProtectedDiskTotal,
+  ProtectedFileList,
   ProtectedFolder,
+  ProtectedListInfo,
   ProtectedSearch,
   SnapRaidFileInfo,
 } from "@shared/types.ts";
-import { resolveFromBase, snapraidCommand } from "../config/config.ts";
-import { parseSnapRaidConfig } from "../config/config-parser.ts";
+import { snapraidCommand } from "../config/config.ts";
+import { reads, type ReadTracker } from "../reads/reads.ts";
 import { EngineBusyError } from "../engine/engine.ts";
 import { formatMtime, LIST_ARGS } from "../parsers/list-parser.ts";
 import { isLockedOutput, isTagLine, STRUCTURED_LOG_ARGS, toInt, unescapeTagValue } from "../parsers/structured-log.ts";
@@ -24,8 +26,6 @@ export interface ProtectedFile {
 
 // Rows sent to the browser at most
 const MAX_ROWS = 200;
-// The list is dropped when nobody asked for it this long
-const KEEP_MS = 10 * 60_000;
 
 /**
  * A `file:<disk>:<path>:<size>:<mtime>:…` line of `list --gui-verbose`, or null for any other
@@ -103,79 +103,88 @@ export const searchFiles = (files: ProtectedFile[], search: string, limit = MAX_
 };
 
 /**
- * Runs `list` and reads its output line by line, a million files don't fit into one string twice
+ * Runs `list` and reads its output line by line, a million files don't fit into one string twice;
+ * `signal` ends it, it then rejects with the signal's reason
  */
-const readList = async (configPath: string): Promise<ProtectedFile[]> => {
+const readList = async (configPath: string, signal?: AbortSignal): Promise<ProtectedFile[]> => {
+  signal?.throwIfAborted();
   const child = Bun.spawn(snapraidCommand(["list", "-c", configPath, ...LIST_ARGS, ...STRUCTURED_LOG_ARGS]), {
     stdin: "ignore",
     stdout: "ignore",
     stderr: "pipe",
   });
-  const decoder = new TextDecoder();
-  const files: ProtectedFile[] = [];
-  const messages: string[] = [];
-  const take = (line: string) => {
-    const file = parseFileLine(line);
-    if (file) files.push(file);
-    else if (isTagLine(line) && line.startsWith("msg:")) messages.push(line);
-  };
-  let rest = "";
-  for await (const chunk of child.stderr) {
-    const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n");
-    rest = lines.pop() ?? "";
-    for (const line of lines) take(line);
+  const kill = () => child.kill();
+  signal?.addEventListener("abort", kill, { once: true });
+  try {
+    const decoder = new TextDecoder();
+    const files: ProtectedFile[] = [];
+    const messages: string[] = [];
+    const take = (line: string) => {
+      const file = parseFileLine(line);
+      if (file) files.push(file);
+      else if (isTagLine(line) && line.startsWith("msg:")) messages.push(line);
+    };
+    let rest = "";
+    for await (const chunk of child.stderr) {
+      const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n");
+      rest = lines.pop() ?? "";
+      for (const line of lines) take(line);
+    }
+    take(rest);
+    await child.exited;
+    signal?.throwIfAborted();
+    if (isLockedOutput(messages.join("\n"))) throw new EngineBusyError("locked");
+    return files;
+  } finally {
+    signal?.removeEventListener("abort", kill);
   }
-  take(rest);
-  await child.exited;
-  if (isLockedOutput(messages.join("\n"))) throw new EngineBusyError("locked");
-  return files;
 };
+
+/** Asked for a folder or a search before any list was read */
+export class NotListedError extends Error {
+  constructor() {
+    super("The files were not listed yet");
+    this.name = "NotListedError";
+  }
+}
 
 /**
- * Changes with every sync: the first content file that is there, as each holds the whole list
+ * `list` loads the whole content file (on the data disks here, it spins them up) and takes a minute
+ * or more: it runs only on request, as a read that shows on the dashboard and can be stopped. Folders
+ * and searches use the list it kept, until the next one; they touch no disk.
  */
-const contentVersion = async (configPath: string): Promise<string | null> => {
-  const { content } = await parseSnapRaidConfig(configPath);
-  for (const path of content) {
-    try {
-      const { mtimeMs, size } = await stat(resolveFromBase(path));
-      return `${path}:${mtimeMs}:${size}`;
-    } catch {
-      // On a disk that is missing, another one may be there
-    }
-  }
-  return null;
-};
-
 export const createProtectedFiles = (
-  read: (configPath: string) => Promise<ProtectedFile[]> = readList,
-  version: (configPath: string) => Promise<string | null> = contentVersion,
+  tracker: ReadTracker = reads,
+  read: (configPath: string, signal?: AbortSignal) => Promise<ProtectedFile[]> = readList,
 ) => {
-  // One array at a time, the one looked at
-  let cached: { configPath: string; version: string | null; files: Promise<ProtectedFile[]> } | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const load = async (configPath: string): Promise<ProtectedFile[]> => {
-    const current = await version(configPath);
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      cached = null;
-    }, KEEP_MS);
-    timer.unref();
-    // Requests at the same time share one `list`
-    if (cached?.configPath !== configPath || cached.version !== current || current === null) {
-      const files = read(configPath);
-      const entry = { configPath, version: current, files };
-      cached = entry;
-      files.catch(() => {
-        if (cached === entry) cached = null;
-      });
-    }
-    return cached.files;
+  const files = async (configPath: string): Promise<ProtectedFile[]> => {
+    const last = await tracker.last("list", configPath);
+    if (!last) throw new NotListedError();
+    return last.result.files;
   };
+  const infoOf = (list: ProtectedFileList): ProtectedListInfo => ({
+    timestamp: list.timestamp,
+    totalFiles: list.files.length,
+    totalSize: list.files.reduce((sum, file) => sum + file.size, 0),
+  });
 
   return {
-    folder: async (configPath: string, folder: string) => folderView(await load(configPath), folder),
-    search: async (configPath: string, search: string) => searchFiles(await load(configPath), search),
+    /** Read the list now, or join the one running for the array */
+    check: async (configPath: string): Promise<ProtectedListInfo> =>
+      infoOf(await tracker.track("list", configPath, async (signal) => {
+        const listed = await read(configPath, signal);
+        return { timestamp: new Date().toISOString(), files: listed };
+      })),
+    /** The kept list without its files, null before the first; and one running now */
+    last: async (configPath: string): Promise<LastRead<ProtectedListInfo>> => {
+      const last = await tracker.last("list", configPath);
+      return {
+        result: last ? infoOf(last.result) : null,
+        durationMs: last?.durationMs ?? null,
+        running: tracker.runningFor("list", configPath),
+      };
+    },
+    folder: async (configPath: string, folder: string) => folderView(await files(configPath), folder),
+    search: async (configPath: string, search: string) => searchFiles(await files(configPath), search),
   };
 };

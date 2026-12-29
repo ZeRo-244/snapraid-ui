@@ -1,8 +1,8 @@
 // Reports SnapRAID reads (diff, dup, list): they are no jobs, but each loads the whole content
 // file and can take minutes. Here they are followed while they run, so the dashboard shows them
 // and they can be stopped; the same read for the same array runs once, later callers share it.
-// The last diff and dup are kept (also on disk), so their pages show them until the next one.
-import type { DiffReport, DupReport, ReadKind, RunningRead } from "@shared/types.ts";
+// The last diff, dup and list are kept (also on disk), so their pages show them until the next one.
+import type { DiffReport, DupReport, ProtectedFileList, ReadKind, RunningRead } from "@shared/types.ts";
 import type { SnapRaidEngine } from "../engine/engine.ts";
 import { wrapJobs } from "../engine/engine.ts";
 import { resolveFromBase, toStoredPath } from "../config/config.ts";
@@ -27,10 +27,11 @@ interface StoredRead<T> {
 interface KeptResults {
   diff: DiffReport;
   dup: DupReport;
+  list: ProtectedFileList;
 }
 type KeptKind = keyof KeptResults;
 
-const STATE_FILES: Record<KeptKind, string> = { diff: "last-diff.json", dup: "last-dup.json" };
+const STATE_FILES: Record<KeptKind, string> = { diff: "last-diff.json", dup: "last-dup.json", list: "last-list.json" };
 
 interface Entry {
   read: RunningRead;
@@ -99,9 +100,7 @@ export const createReadTracker = (options: {
         try {
           const result = await run(controller.signal);
           if (controller.signal.aborted) throw new ReadAbortedError();
-          if (kind === "diff" || kind === "dup") {
-            await keep(kind, configPath, { result, durationMs: now() - started });
-          }
+          await keep(kind, configPath, { result, durationMs: now() - started });
           return result;
         } catch (error) {
           throw controller.signal.aborted ? new ReadAbortedError() : error;

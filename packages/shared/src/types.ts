@@ -540,6 +540,19 @@ export interface RunningRead {
   aborting: boolean;
 }
 
+// The files the last sync protected, as `snapraid list` read them: kept until the next list
+export interface ProtectedFileList {
+  timestamp: string;       // When it was read
+  files: Array<{ disk: string; path: string; size: number; mtime: number }>;
+}
+
+// What the page needs to know about the kept list, without the files
+export interface ProtectedListInfo {
+  timestamp: string;
+  totalFiles: number;
+  totalSize: number;
+}
+
 // The last result of a read, kept until the next one: `result.timestamp` is when it was read
 export interface LastRead<T> {
   result: T | null;

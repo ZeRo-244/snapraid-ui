@@ -15,6 +15,7 @@ import type {
   ParsedSnapRaidConfig,
   ProbeReport,
   ProtectedFolder,
+  ProtectedListInfo,
   ProtectedSearch,
   ReplacementStep,
   RestoreFile,
@@ -508,17 +509,42 @@ const readError = async (response: Response): Promise<Error> => {
   return body.aborted ? new ReadStoppedError(error.message) : error
 }
 
+export interface KeptReads {
+  diff: DiffReport
+  dup: DupReport
+  list: ProtectedListInfo
+}
+
+const LAST_PATH: Record<keyof KeptReads, string> = {
+  diff: 'diff/last',
+  dup: 'dup/last',
+  list: 'protected-files/last',
+}
+
 /**
- * The last diff or duplicate search, without running one, and one running now
+ * The last diff, duplicate search or file list, without running one, and one running now
  */
-export const getLastRead = async <K extends 'diff' | 'dup'>(
+export const getLastRead = async <K extends keyof KeptReads>(
   kind: K,
   configPath: string,
-): Promise<LastRead<K extends 'diff' ? DiffReport : DupReport>> => {
+): Promise<LastRead<KeptReads[K]>> => {
   const response = await apiFetch(
-    `${API_BASE}/snapraid/${kind}/last?path=${encodeURIComponent(configPath)}`,
+    `${API_BASE}/snapraid/${LAST_PATH[kind]}?path=${encodeURIComponent(configPath)}`,
   )
   if (!response.ok) throw await apiError(response)
+  return response.json()
+}
+
+/**
+ * List the files the last sync protected now (snapraid list), kept until the next list
+ */
+export const checkProtectedFiles = async (
+  configPath: string,
+): Promise<ProtectedListInfo> => {
+  const response = await apiFetch(
+    `${API_BASE}/snapraid/protected-files/check?path=${encodeURIComponent(configPath)}`,
+  )
+  if (!response.ok) throw await readError(response)
   return response.json()
 }
 

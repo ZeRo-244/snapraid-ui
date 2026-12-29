@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { createProtectedFiles, folderView, parseFileLine, type ProtectedFile, searchFiles } from "../protected-files.ts";
+import { createProtectedFiles, folderView, NotListedError, parseFileLine, type ProtectedFile, searchFiles } from "../protected-files.ts";
+import { createReadTracker } from "../../reads/reads.ts";
+import { assertRejects } from "../../__tests__/assert-error.ts";
 
 const file = (disk: string, path: string, size: number): ProtectedFile => ({ disk, path, size, mtime: 1_790_000_000 });
 
@@ -45,18 +47,25 @@ test("protected files - a search ignores case and a leading slash, and counts ev
   expect(searchFiles(FILES, "  ").total).toEqual(0);
 });
 
-test("protected files - read once, and again after a sync", async () => {
+test("protected files - listed only on request, folders and searches use the kept list", async () => {
   let reads = 0;
-  let version = "1";
-  const list = createProtectedFiles(async () => {
+  const tracker = createReadTracker({ load: async () => ({}), save: async () => {} });
+  const list = createProtectedFiles(tracker, async () => {
     reads++;
     return FILES;
-  }, async () => version);
-  await Promise.all([list.folder("/a.conf", ""), list.search("/a.conf", "mkv")]);
+  });
+  // Nothing read yet: a folder does not start a list
+  await assertRejects(() => list.folder("/a.conf", ""), NotListedError);
+  expect((await list.last("/a.conf")).result).toBeNull();
+  expect(reads).toEqual(0);
+
+  const info = await list.check("/a.conf");
+  expect([info.totalFiles, info.totalSize]).toEqual([5, 3051]);
+  await Promise.all([list.folder("/a.conf", ""), list.search("/a.conf", "mkv"), list.folder("/a.conf", "movies")]);
   expect(reads).toEqual(1);
-  version = "2";
-  await list.folder("/a.conf", "movies");
+  expect((await list.last("/a.conf")).result?.totalFiles).toEqual(5);
+
+  // Only a new check reads again
+  await list.check("/a.conf");
   expect(reads).toEqual(2);
-  await list.folder("/b.conf", "");
-  expect(reads).toEqual(3);
 });

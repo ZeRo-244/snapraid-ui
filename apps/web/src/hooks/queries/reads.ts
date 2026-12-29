@@ -1,11 +1,13 @@
-import type { DiffReport, DupReport, LastRead } from '@shared/types'
+import type { LastRead } from '@shared/types'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   abortRead,
+  checkProtectedFiles,
   getDiff,
   getDup,
   getLastRead,
   getRunningReads,
+  type KeptReads,
 } from '../../lib/api/snapraid'
 import { queryKeys } from './keys'
 
@@ -22,10 +24,10 @@ export const useRunningReads = () =>
     refetchInterval: RUNNING_POLL_MS,
   })
 
-type Kept = { diff: DiffReport; dup: DupReport }
+type Kept = KeptReads
 
 /**
- * The last diff or duplicate search; nothing runs for it. Kept until the next check, and
+ * The last diff, duplicate search or file list; nothing runs for it. Kept until the next check, and
  * followed while one runs (also one started elsewhere), so its result shows up when it ends.
  */
 export const useLastRead = <K extends keyof Kept>(
@@ -45,7 +47,7 @@ export const useLastRead = <K extends keyof Kept>(
   })
 
 /**
- * Run the diff or duplicate search now; its result comes in through useLastRead
+ * Run the diff, duplicate search or file list now; its result comes in through useLastRead
  */
 export const useCheckRead = (kind: keyof Kept, configPath: string | undefined) => {
   const queryClient = useQueryClient()
@@ -58,7 +60,12 @@ export const useCheckRead = (kind: keyof Kept, configPath: string | undefined) =
   return useMutation({
     mutationFn: async () => {
       if (!configPath) return
-      const run = kind === 'diff' ? getDiff(configPath) : getDup(configPath)
+      const run =
+        kind === 'diff'
+          ? getDiff(configPath)
+          : kind === 'dup'
+            ? getDup(configPath)
+            : checkProtectedFiles(configPath)
       // The read shows as running at once, on this page and the dashboard
       setTimeout(refresh, 300)
       await run

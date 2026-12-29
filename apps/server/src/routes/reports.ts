@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { SnapRaidRunner } from "../snapraid/snapraid-runner.ts";
 import { resolveFromBase } from "../config/config.ts";
 import { EngineBusyError, getEngine } from "../engine/engine.ts";
-import { createProtectedFiles } from "../snapraid/protected-files.ts";
+import { createProtectedFiles, NotListedError } from "../snapraid/protected-files.ts";
 import { parseSnapRaidConfig } from "../config/config-parser.ts";
 import { changedPaths, deleteDuplicates, markGone, MAX_DUPLICATE_DELETIONS } from "../snapraid/duplicates.ts";
 import type { DuplicateDeletion } from "@shared/types.ts";
@@ -53,14 +53,12 @@ reports.get("/list", async (c) => {
   }
 
   const configPath = resolveFromBase(relativePath);
-  // A second SnapRAID with the whole content file in memory next to a job's: not while one runs
-  if (getEngine().currentJob()) return c.json({ error: msg("server_error_job_running"), busy: true }, 409);
 
   try {
-    const result = await reads.track("list", configPath, (signal) => runner.runList(configPath, signal));
+    const result = await runner.runList(configPath);
     return c.json(result);
   } catch (error) {
-    return readFailed(c, error);
+    return c.json({ error: String(error) }, 500);
   }
 });
 
@@ -81,8 +79,32 @@ reports.get("/protected-files", async (c) => {
         : await protectedFiles.search(configPath, search),
     );
   } catch (error) {
-    if (error instanceof EngineBusyError) return c.json({ error: msg("server_error_snapraid_in_use"), busy: true }, 409);
+    if (error instanceof NotListedError) return c.json({ error: error.message, notListed: true }, 404);
     return c.json({ error: String(error) }, 500);
+  }
+});
+
+// GET /api/snapraid/protected-files/last - The kept list (time, counts), without reading one; and one running now
+reports.get("/protected-files/last", async (c) => {
+  const relativePath = c.req.query("path");
+  if (!relativePath) return c.json({ error: "Missing path parameter" }, 400);
+  try {
+    return c.json(await protectedFiles.last(resolveFromBase(relativePath)));
+  } catch (error) {
+    return c.json({ error: String(error) }, 500);
+  }
+});
+
+// GET /api/snapraid/protected-files/check - Read the list now (snapraid list), kept until the next
+reports.get("/protected-files/check", async (c) => {
+  const relativePath = c.req.query("path");
+  if (!relativePath) return c.json({ error: "Missing path parameter" }, 400);
+  // A second SnapRAID with the whole content file in memory next to a job's: not while one runs
+  if (getEngine().currentJob()) return c.json({ error: msg("server_error_job_running"), busy: true }, 409);
+  try {
+    return c.json(await protectedFiles.check(resolveFromBase(relativePath)));
+  } catch (error) {
+    return readFailed(c, error);
   }
 });
 

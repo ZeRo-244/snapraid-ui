@@ -23,7 +23,7 @@ import { Card } from '../components/ui/card'
 import { Checkbox } from '../components/ui/checkbox'
 import { Input } from '../components/ui/input'
 import { RadioGroup, RadioGroupItem } from '../components/ui/radio-group'
-import { useCheckRead, useLastRead } from '../hooks/queries'
+import { useCheckRead, useLastRead, useLastRuns } from '../hooks/queries'
 import { useJob } from '../hooks/useJob'
 import { useSelectedConfig } from '../hooks/useSelectedConfig'
 import { deleteDuplicates, ReadStoppedError } from '../lib/api/snapraid'
@@ -81,6 +81,7 @@ function DuplicatesPage() {
   const running = last.data?.running ?? null
   const checking = check.isPending || !!running
   const result = last.data?.result
+  const { data: lastRuns } = useLastRuns(selectedConfig || undefined)
 
   return (
     <PageLayout
@@ -104,6 +105,7 @@ function DuplicatesPage() {
           checkedAt={result?.timestamp}
           durationMs={last.data?.durationMs}
           running={running}
+          lastSync={lastRuns?.sync?.timestamp}
         />
         {last.isLoading || (checking && !result) ? (
           <LoadingHint>{m.duplicates_loading()}</LoadingHint>
