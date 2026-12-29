@@ -75,8 +75,8 @@ export interface SnapRaidEngine {
 
   /** The array as the content file describes it. Throws EngineBusyError while SnapRAID is locked */
   readStatus(configPath: string): Promise<StatusReading>;
-  /** Changes since the last sync */
-  readDiff(configPath: string): Promise<DiffReport>;
+  /** Changes since the last sync; `signal` stops it, it then rejects with the signal's reason */
+  readDiff(configPath: string, signal?: AbortSignal): Promise<DiffReport>;
   readSmart(configPath: string): Promise<SmartReading>;
   /** Power state without waking disks. Throws EngineUnsupportedError when the controller can't tell */
   readPowerStates(configPath: string): Promise<ProbeReport>;
@@ -147,7 +147,7 @@ export const wrapJobs = (
   onProgress: (listener) => engine.onProgress(listener),
   onAdoptedEnd: (listener) => engine.onAdoptedEnd(listener),
   readStatus: (configPath) => engine.readStatus(configPath),
-  readDiff: (configPath) => engine.readDiff(configPath),
+  readDiff: (configPath, signal) => engine.readDiff(configPath, signal),
   readSmart: (configPath) => engine.readSmart(configPath),
   readPowerStates: (configPath) => engine.readPowerStates(configPath),
   readLastRuns: (configPath) => engine.readLastRuns(configPath),
@@ -170,7 +170,7 @@ export const activeEngine: SnapRaidEngine = {
   onProgress: (listener) => getEngine().onProgress(listener),
   onAdoptedEnd: (listener) => getEngine().onAdoptedEnd(listener),
   readStatus: (configPath) => getEngine().readStatus(configPath),
-  readDiff: (configPath) => getEngine().readDiff(configPath),
+  readDiff: (configPath, signal) => getEngine().readDiff(configPath, signal),
   readSmart: (configPath) => getEngine().readSmart(configPath),
   readPowerStates: (configPath) => getEngine().readPowerStates(configPath),
   readLastRuns: (configPath) => getEngine().readLastRuns(configPath),

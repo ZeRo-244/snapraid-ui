@@ -4,40 +4,17 @@ import { resolveFromBase } from "../config/config.ts";
 import { EngineBusyError, getEngine } from "../engine/engine.ts";
 import { createProtectedFiles } from "../snapraid/protected-files.ts";
 import { parseSnapRaidConfig } from "../config/config-parser.ts";
-import { changedPaths, deleteDuplicates, insideDisk, markGone, MAX_DUPLICATE_DELETIONS } from "../snapraid/duplicates.ts";
-import type { DiffReport, DuplicateDeletion } from "@shared/types.ts";
+import { changedPaths, deleteDuplicates, markGone, MAX_DUPLICATE_DELETIONS } from "../snapraid/duplicates.ts";
+import type { DuplicateDeletion } from "@shared/types.ts";
 import { msg } from "@shared/i18n.ts";
-import { stat } from "node:fs/promises";
+import { ReadAbortedError, reads } from "../reads/reads.ts";
+import type { Context } from "hono";
 
-// New and changed files get their size, for the totals per folder; a big diff is not stat'ed whole
-const MAX_SIZED_FILES = 50_000;
-
-const withSizes = async (configPath: string, diff: DiffReport): Promise<DiffReport> => {
-  let data: Record<string, string>;
-  try {
-    data = (await parseSnapRaidConfig(configPath)).data;
-  } catch {
-    return diff;
-  }
-  let sized = 0;
-  const files = [];
-  for (const file of diff.files) {
-    const root = file.disk ? data[file.disk] : undefined;
-    const path = root && (file.status === "added" || file.status === "updated") && sized < MAX_SIZED_FILES
-      ? insideDisk(root, file.name)
-      : null;
-    if (!path) {
-      files.push(file);
-      continue;
-    }
-    sized++;
-    try {
-      files.push({ ...file, size: (await stat(path)).size });
-    } catch {
-      files.push(file);
-    }
-  }
-  return { ...diff, files };
+// A read stopped by hand answers like this, the page then shows the result it had
+const readFailed = (c: Context, error: unknown) => {
+  if (error instanceof ReadAbortedError) return c.json({ error: msg("server_error_read_aborted"), aborted: true }, 409);
+  if (error instanceof EngineBusyError) return c.json({ error: msg("server_error_snapraid_in_use"), busy: true }, 409);
+  return c.json({ error: String(error) }, 500);
 };
 
 const reports = new Hono();
@@ -76,12 +53,14 @@ reports.get("/list", async (c) => {
   }
 
   const configPath = resolveFromBase(relativePath);
+  // A second SnapRAID with the whole content file in memory next to a job's: not while one runs
+  if (getEngine().currentJob()) return c.json({ error: msg("server_error_job_running"), busy: true }, 409);
 
   try {
-    const result = await runner.runList(configPath);
+    const result = await reads.track("list", configPath, (signal) => runner.runList(configPath, signal));
     return c.json(result);
   } catch (error) {
-    return c.json({ error: String(error) }, 500);
+    return readFailed(c, error);
   }
 });
 
@@ -117,11 +96,31 @@ reports.get("/dup", async (c) => {
   }
 
   const configPath = resolveFromBase(relativePath);
+  // A second SnapRAID with the whole content file in memory next to a job's: not while one runs
+  if (getEngine().currentJob()) return c.json({ error: msg("server_error_job_running"), busy: true }, 409);
 
   try {
-    const result = await runner.runDup(configPath);
-    const { data } = await parseSnapRaidConfig(configPath);
-    return c.json(await markGone(result, data));
+    // Which copies are gone belongs to the search: kept with it, its time counts, and showing the
+    // kept result later touches no disk
+    const result = await reads.track("dup", configPath, async (signal) => {
+      const report = await runner.runDup(configPath, signal);
+      return markGone(report, (await parseSnapRaidConfig(configPath)).data);
+    });
+    return c.json(result);
+  } catch (error) {
+    return readFailed(c, error);
+  }
+});
+
+// GET /api/snapraid/dup/last - The last duplicate search, without running one; and one running now
+reports.get("/dup/last", async (c) => {
+  const relativePath = c.req.query("path");
+  if (!relativePath) return c.json({ error: "Missing path parameter" }, 400);
+
+  const configPath = resolveFromBase(relativePath);
+  try {
+    const last = await reads.last("dup", configPath);
+    return c.json({ result: last?.result ?? null, durationMs: last?.durationMs ?? null, running: reads.runningFor("dup", configPath) });
   } catch (error) {
     return c.json({ error: String(error) }, 500);
   }
@@ -138,12 +137,38 @@ reports.get("/diff", async (c) => {
   const configPath = resolveFromBase(relativePath);
 
   try {
-    const result = await getEngine().readDiff(configPath);
-    return c.json(await withSizes(configPath, result));
+    // The sizes come with every kept diff (withTrackedReads)
+    return c.json(await getEngine().readDiff(configPath));
+  } catch (error) {
+    return readFailed(c, error);
+  }
+});
+
+// GET /api/snapraid/diff/last - The last diff, whoever ran it, without running one; and one running now
+reports.get("/diff/last", async (c) => {
+  const relativePath = c.req.query("path");
+  if (!relativePath) return c.json({ error: "Missing path parameter" }, 400);
+
+  const configPath = resolveFromBase(relativePath);
+  try {
+    const last = await reads.last("diff", configPath);
+    return c.json({
+      result: last?.result ?? null,
+      durationMs: last?.durationMs ?? null,
+      running: reads.runningFor("diff", configPath),
+    });
   } catch (error) {
     return c.json({ error: String(error) }, 500);
   }
 });
+
+// GET /api/snapraid/reads - Diffs, duplicate searches and file lists running now
+reports.get("/reads", (c) => c.json(reads.running()));
+
+// POST /api/snapraid/reads/:id/abort - Stop one of them; whoever waits for it gets "stopped"
+reports.post("/reads/:id/abort", (c) =>
+  reads.abort(c.req.param("id")) ? c.json({ ok: true }) : c.json({ error: msg("server_error_read_not_running") }, 404)
+);
 
 // POST /api/snapraid/duplicates/delete - Delete duplicates, each one only while it and the copy
 // that stays are as at the last sync: { configPath, files: DuplicateDeletion[] }

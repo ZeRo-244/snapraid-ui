@@ -13,9 +13,17 @@ const collect = async (stream: ReadableStream<Uint8Array> | number | undefined):
 
 export const runCommand = async (
   cmd: string[],
-  options: { stdout?: Output; stderr?: Output } = {},
+  options: { stdout?: Output; stderr?: Output; signal?: AbortSignal } = {},
 ): Promise<CommandResult> => {
+  options.signal?.throwIfAborted();
   const child = Bun.spawn(cmd, { stdin: "inherit", stdout: options.stdout ?? "pipe", stderr: options.stderr ?? "pipe" });
-  const [stdout, stderr, code] = await Promise.all([collect(child.stdout), collect(child.stderr), child.exited]);
-  return { code, stdout, stderr };
+  // Aborting ends the program; its output so far still comes back, with the code of the kill
+  const kill = () => child.kill();
+  options.signal?.addEventListener("abort", kill, { once: true });
+  try {
+    const [stdout, stderr, code] = await Promise.all([collect(child.stdout), collect(child.stderr), child.exited]);
+    return { code, stdout, stderr };
+  } finally {
+    options.signal?.removeEventListener("abort", kill);
+  }
 };

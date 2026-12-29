@@ -295,6 +295,31 @@ test("daemon engine - diff runs a diff task, then reads the changes", async () =
   expect(daemon.requests.some((request) => request.startsWith("GET /v1/array?limit_diffs="))).toBeTruthy();
 });
 
+test("daemon engine - a stopped diff stops its own task once and rejects", async () => {
+  const daemon = fakeDaemon();
+  const controller = new AbortController();
+  const engine = engineFor({
+    ...daemon,
+    fetchFn: ((input: string, init?: RequestInit) => {
+      // Stopped as soon as the diff runs on the daemon
+      if (String(input).endsWith("/v1/activity")) controller.abort(new Error("stopped by hand"));
+      return daemon.fetchFn(input, init);
+    }) as typeof fetch,
+  });
+  await assertRejects(() => engine.readDiff("/c", controller.signal), Error, "stopped by hand");
+  expect(daemon.requests.filter((request) => request === "POST /v1/stop").length).toEqual(1);
+  // The changes of a stopped diff are not read
+  expect(daemon.requests.some((request) => request.startsWith("GET /v1/array"))).toBeFalsy();
+});
+
+test("daemon engine - a diff stopped before it started never reaches the daemon", async () => {
+  const daemon = fakeDaemon();
+  const controller = new AbortController();
+  controller.abort(new Error("stopped"));
+  await assertRejects(() => engineFor(daemon).readDiff("/c", controller.signal), Error, "stopped");
+  expect(daemon.requests).toEqual([]);
+});
+
 test("daemon engine - basic auth and errors", async () => {
   const daemon = fakeDaemon({ auth: `Basic ${btoa("admin:secret")}` });
   const status = await engineFor(daemon, { username: "admin", password: "secret" }).readStatus("/c");

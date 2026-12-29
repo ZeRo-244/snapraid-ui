@@ -1,10 +1,11 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { AlertTriangle, History, RefreshCw, Search, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ConfigBar } from '../components/ConfigBar'
 import { errorMessage, useFeedback } from '../components/Feedback'
 import { PageLayout } from '../components/PageLayout'
+import { ReadState } from '../components/RunningReads'
 import { LoadingHint } from '../components/Skeleton'
 import { Alert, AlertDescription } from '../components/ui/alert'
 import { Badge } from '../components/ui/badge'
@@ -21,11 +22,16 @@ import {
   TableRow,
 } from '../components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs'
-import { useSchedules } from '../hooks/queries'
+import { useCheckRead, useLastRead, useSchedules } from '../hooks/queries'
 import { useAppShell } from '../hooks/useAppShell'
 import { useJob } from '../hooks/useJob'
 import { useSelectedConfig } from '../hooks/useSelectedConfig'
-import { executeCommand, getDiff, restoreFiles } from '../lib/api/snapraid'
+import {
+  executeCommand,
+  type getDiff,
+  ReadStoppedError,
+  restoreFiles,
+} from '../lib/api/snapraid'
 import {
   type ChangeEntry,
   folderTotals,
@@ -58,21 +64,28 @@ const MAX_ROWS = 300
 function ChangesPage() {
   const { selectedConfig } = useSelectedConfig()
   const job = useJob()
-  // diff reads every file's metadata, it runs when the page opens or on request, not on focus
-  const diff = useQuery({
-    queryKey: ['recovery-diff', selectedConfig],
-    queryFn: () => getDiff(selectedConfig),
-    enabled: !!selectedConfig && !job.isRunning,
-    refetchOnWindowFocus: false,
-    retry: false,
-  })
+  // diff reads every file's metadata and takes a minute or more: only on request. The page
+  // shows the last one, whoever ran it, until the next.
+  const last = useLastRead('diff', selectedConfig || undefined)
+  const check = useCheckRead('diff', selectedConfig || undefined)
+  const { toast } = useFeedback()
+  const runCheck = () =>
+    check.mutate(undefined, {
+      onError: (error) =>
+        error instanceof ReadStoppedError
+          ? toast.info(m.reads_stopped())
+          : toast.error(m.recovery_error({ error: errorMessage(error) })),
+    })
+  const running = last.data?.running ?? null
+  const checking = check.isPending || !!running
+  const checkedAt = last.data?.result?.timestamp
   // A diff without changes counts on the dashboard: the sync is not overdue then (#92)
   const queryClient = useQueryClient()
   useEffect(() => {
-    if (diff.dataUpdatedAt) {
+    if (checkedAt) {
       queryClient.invalidateQueries({ queryKey: ['last-runs', selectedConfig] })
     }
-  }, [diff.dataUpdatedAt, queryClient, selectedConfig])
+  }, [checkedAt, queryClient, selectedConfig])
 
   return (
     <PageLayout
@@ -82,24 +95,29 @@ function ChangesPage() {
         selectedConfig && (
           <Button
             variant="outline"
-            onClick={() => diff.refetch()}
-            disabled={diff.isFetching || job.isRunning}
+            onClick={runCheck}
+            disabled={checking || job.isRunning}
           >
-            <RefreshCw
-              className={cn('size-4', diff.isFetching && 'animate-spin')}
-            />
+            <RefreshCw className={cn('size-4', checking && 'animate-spin')} />
             {m.recovery_refresh()}
           </Button>
         )
       }
     >
       <ConfigBar>
+        <ReadState
+          checkedAt={checkedAt}
+          durationMs={last.data?.durationMs}
+          running={running}
+        />
         <ChangesContent
           configPath={selectedConfig}
-          diff={diff.data}
-          isLoading={diff.isLoading}
-          error={diff.error}
-          refetch={() => diff.refetch()}
+          diff={last.data?.result ?? undefined}
+          isLoading={last.isLoading || (checking && !last.data?.result)}
+          neverChecked={!!last.data && !last.data.result && !checking}
+          error={last.error}
+          refetch={runCheck}
+          canCheck={!job.isRunning}
         />
       </ConfigBar>
     </PageLayout>
@@ -110,14 +128,18 @@ function ChangesContent({
   configPath,
   diff,
   isLoading,
+  neverChecked,
   error,
   refetch,
+  canCheck,
 }: {
   configPath: string
   diff: Awaited<ReturnType<typeof getDiff>> | undefined
   isLoading: boolean
+  neverChecked: boolean
   error: Error | null
   refetch: () => void
+  canCheck: boolean
 }) {
   const { confirm, toast } = useFeedback()
   const job = useJob()
@@ -142,18 +164,20 @@ function ChangesContent({
     [all, restored],
   )
 
-  // Once the restore finished, the files are no longer deleted or changed
+  // Once the restore finished, the files are no longer deleted or changed: checked again then,
+  // after other jobs the result only shows its age
   const wasRunning = useRef(job.isRunning)
   useEffect(() => {
     if (wasRunning.current && !job.isRunning) {
       const result = job.lastResult
+      const restoredHere = restoring.current.length > 0
       if (result?.command === 'fix' && result.exitCode === 0) {
         const keys = restoring.current
         setRestored((prev) => new Set([...prev, ...keys]))
       }
       restoring.current = []
       setSelected(new Set())
-      refetch()
+      if (restoredHere) refetch()
     }
     wasRunning.current = job.isRunning
   }, [job.isRunning, job.lastResult, refetch])
@@ -172,6 +196,19 @@ function ChangesContent({
     .sort()[0]
 
   if (isLoading) return <LoadingHint>{m.recovery_loading()}</LoadingHint>
+  if (neverChecked) {
+    return (
+      <Card className="flex flex-col items-start gap-3 p-6">
+        <p className="text-sm text-muted-foreground">
+          {m.reads_never_checked_diff()}
+        </p>
+        <Button onClick={refetch} disabled={!canCheck}>
+          <Search className="size-4" />
+          {m.reads_check_now()}
+        </Button>
+      </Card>
+    )
+  }
   if (error) {
     return (
       <Alert variant="destructive">

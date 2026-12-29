@@ -14,6 +14,7 @@ import { createArray, listMountCandidates, missingSetupPaths } from "../config/s
 import { rememberStatus } from "../snapraid/status-cache.ts";
 import { getUsageHistory, recordUsage } from "../snapraid/usage-history.ts";
 import { startExternalJob } from "./snapraid.ts";
+import { reads } from "../reads/reads.ts";
 
 // Log manager and scheduler will be injected
 const state = {
@@ -67,6 +68,7 @@ export const createMcpRoutes = (loadSettings = loadMaintenanceSettings) =>
       missingPaths: missingSetupPaths,
       createArray,
       docsDir: DOCS_DIR,
+      runningReads: () => reads.running(),
     });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

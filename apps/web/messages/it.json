@@ -1494,5 +1494,21 @@
   "schedules_guard_max_updated": "Max file modificati",
   "schedules_guard_no_limit": "Nessun limite",
   "schedules_name_optional": "Nome (facoltativo)",
-  "schedules_name_hint": "Se vuoto, prende il nome dall'attività e dall'orario."
+  "schedules_name_hint": "Se vuoto, prende il nome dall'attività e dall'orario.",
+  "reads_kind_diff": "Ricerca delle modifiche (diff)",
+  "reads_kind_dup": "Ricerca dei duplicati (dup)",
+  "reads_kind_list": "Elenco dei file (list)",
+  "reads_running_title": "SnapRAID sta leggendo il file content",
+  "reads_running_item": "{what}, {array}, dalle {time} ({elapsed})",
+  "reads_abort": "Ferma",
+  "reads_aborting": "Arresto in corso…",
+  "reads_checked": "Controllato {when} ({ago}), durata {duration}",
+  "reads_checked_no_duration": "Controllato {when} ({ago})",
+  "reads_checking": "Controllo in corso dalle {time} ({elapsed})…",
+  "reads_never_checked_diff": "Non ancora controllato. Il controllo confronta ogni file con l'ultimo sync e richiede un minuto o più; il risultato resta qui fino al prossimo controllo.",
+  "reads_never_checked_dup": "Non ancora cercato. La ricerca legge l'intero file content e richiede un minuto o più; il risultato resta qui fino alla prossima ricerca.",
+  "reads_check_now": "Controlla ora",
+  "reads_stopped": "Fermato, resta il risultato precedente",
+  "server_error_read_aborted": "Fermato a mano",
+  "server_error_read_not_running": "Non è più in esecuzione"
 }

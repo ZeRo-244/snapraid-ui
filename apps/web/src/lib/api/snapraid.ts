@@ -9,6 +9,7 @@ import type {
   DuplicateSkip,
   DupReport,
   FinishedJob,
+  LastRead,
   LastRuns,
   ParityLevelUsage,
   ParsedSnapRaidConfig,
@@ -18,6 +19,7 @@ import type {
   ReplacementStep,
   RestoreFile,
   RunningJob,
+  RunningRead,
   SelfTestType,
   SmartHistoryPoint,
   SmartReport,
@@ -487,9 +489,54 @@ export const getDup = async (configPath: string): Promise<DupReport> => {
     `${API_BASE}/snapraid/dup?path=${encodeURIComponent(configPath)}`,
   )
   if (!response.ok) {
-    throw await apiError(response)
+    throw await readError(response)
   }
   return response.json()
+}
+
+/**
+ * A diff, duplicate search or file list that was stopped by hand
+ */
+export class ReadStoppedError extends Error {}
+
+const readError = async (response: Response): Promise<Error> => {
+  const body = await response
+    .clone()
+    .json()
+    .catch(() => ({}))
+  const error = await apiError(response)
+  return body.aborted ? new ReadStoppedError(error.message) : error
+}
+
+/**
+ * The last diff or duplicate search, without running one, and one running now
+ */
+export const getLastRead = async <K extends 'diff' | 'dup'>(
+  kind: K,
+  configPath: string,
+): Promise<LastRead<K extends 'diff' ? DiffReport : DupReport>> => {
+  const response = await apiFetch(
+    `${API_BASE}/snapraid/${kind}/last?path=${encodeURIComponent(configPath)}`,
+  )
+  if (!response.ok) throw await apiError(response)
+  return response.json()
+}
+
+/**
+ * Diffs, duplicate searches and file lists running now
+ */
+export const getRunningReads = async (): Promise<RunningRead[]> => {
+  const response = await apiFetch(`${API_BASE}/snapraid/reads`)
+  if (!response.ok) throw await apiError(response)
+  return response.json()
+}
+
+export const abortRead = async (id: string): Promise<void> => {
+  const response = await apiFetch(
+    `${API_BASE}/snapraid/reads/${encodeURIComponent(id)}/abort`,
+    { method: 'POST' },
+  )
+  if (!response.ok) throw await apiError(response)
 }
 
 /**
@@ -531,7 +578,7 @@ export const getDiff = async (configPath: string): Promise<DiffReport> => {
     `${API_BASE}/snapraid/diff?path=${encodeURIComponent(configPath)}`,
   )
   if (!response.ok) {
-    throw await apiError(response)
+    throw await readError(response)
   }
   return response.json()
 }

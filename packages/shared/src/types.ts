@@ -528,6 +528,25 @@ export interface DuplicateSkip {
   error?: string;
 }
 
+// A report SnapRAID reads (diff, dup, list) running now: not a job, it holds no lock of the UI's
+// but takes a while, it loads the whole content file
+export type ReadKind = "diff" | "dup" | "list";
+
+export interface RunningRead {
+  id: string;
+  kind: ReadKind;
+  configPath: string;      // As stored: relative to the UI's base when inside it
+  startedAt: string;
+  aborting: boolean;
+}
+
+// The last result of a read, kept until the next one: `result.timestamp` is when it was read
+export interface LastRead<T> {
+  result: T | null;
+  durationMs: number | null;
+  running: RunningRead | null;   // One running now for the same array
+}
+
 export interface DupReport {
   duplicates: DuplicateFile[];
   totalDuplicates: number;

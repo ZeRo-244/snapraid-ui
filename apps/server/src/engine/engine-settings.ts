@@ -121,7 +121,7 @@ export const buildEngine = (
     onProgress: (listener) => engines.forEach((engine) => engine.onProgress(listener)),
     onAdoptedEnd: (listener) => engines.forEach((engine) => engine.onAdoptedEnd(listener)),
     readStatus: (configPath) => pick(configPath).readStatus(configPath),
-    readDiff: (configPath) => pick(configPath).readDiff(configPath),
+    readDiff: (configPath, signal) => pick(configPath).readDiff(configPath, signal),
     readSmart: (configPath) => pick(configPath).readSmart(configPath),
     readPowerStates: (configPath) => pick(configPath).readPowerStates(configPath),
     readLastRuns: (configPath) => pick(configPath).readLastRuns(configPath),

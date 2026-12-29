@@ -5,6 +5,9 @@ export const queryKeys = {
   configChecks: ['config', 'check'] as const,
   snapraidConfig: (path: string) => ['snapraid-config', path] as const,
   currentJob: ['current-job'] as const,
+  runningReads: ['running-reads'] as const,
+  lastRead: (kind: 'diff' | 'dup', path: string) =>
+    ['last-read', kind, path] as const,
   status: ['status'] as const,
   lastRuns: (path: string) => ['last-runs', path] as const,
   parityUsage: (path: string) => ['parity-usage', path] as const,

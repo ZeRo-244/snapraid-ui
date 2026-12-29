@@ -19,6 +19,7 @@ import { OutputConsole } from '../components/OutputConsole'
 import { PageLayout } from '../components/PageLayout'
 import { ProtectionChecklist } from '../components/ProtectionChecklist'
 import { ScrubDialog } from '../components/ScrubDialog'
+import { RunningReads } from '../components/RunningReads'
 import { SyncPreviewDialog } from '../components/SyncPreviewDialog'
 import {
   useDataDiskUsage,
@@ -422,6 +423,8 @@ function Dashboard() {
           smartWatch={smartWatch}
           fsDegraded={fsDegraded}
         />
+
+        <RunningReads />
 
         <ProtectionChecklist
           key={selectedConfig}

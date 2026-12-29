@@ -278,8 +278,9 @@ export const deviceCommandSucceeded = (code: number): boolean => code === 0 || c
  */
 export const executeSnapraidCommand = async (
   args: string[],
+  signal?: AbortSignal,
 ): Promise<{ stdout: string; stderr: string; code: number }> => {
-  const { stdout, stderr, code } = await runCommand(snapraidCommand(args));
+  const { stdout, stderr, code } = await runCommand(snapraidCommand(args), { signal });
   const decoder = new TextDecoder();
 
   return {

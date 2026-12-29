@@ -37,6 +37,7 @@ import { resumeLeftoverContainers } from "./system/container-pause.ts";
 import { resolveFromBase } from "./config/config.ts";
 import { withRestoredOwnership } from "./snapraid/restore-ownership.ts";
 import { withRememberedDiffs } from "./snapraid/diff-check.ts";
+import { withTrackedReads } from "./reads/reads.ts";
 import { createAuth, disabledAuthRoutes, loadSessionSecret, readAuthEnv } from "./auth/auth.ts";
 import { loadCredentials } from "./auth/credentials.ts";
 import { APP_VERSION } from "./system/version.ts";
@@ -171,7 +172,7 @@ const main = async (): Promise<void> => {
         await notifyManualRun(configPath, outcome.report);
       })().catch((error) => console.error("Finishing a picked-up job failed:", error))
     );
-    setEngine(withRunHistory(withRememberedDiffs(withRestoredOwnership(next))));
+    setEngine(withTrackedReads(withRunHistory(withRememberedDiffs(withRestoredOwnership(next)))));
   };
   const engineSettings = await loadEngineSettings();
   applyEngine(buildEngine(engineSettings, cli));

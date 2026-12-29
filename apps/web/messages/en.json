@@ -1593,5 +1593,21 @@
   "schedules_guard_max_updated": "Max. changed files",
   "schedules_guard_no_limit": "No limit",
   "schedules_name_optional": "Name (optional)",
-  "schedules_name_hint": "Left empty, it is named after the task and its time."
+  "schedules_name_hint": "Left empty, it is named after the task and its time.",
+  "reads_kind_diff": "Looking for changes (diff)",
+  "reads_kind_dup": "Looking for duplicates (dup)",
+  "reads_kind_list": "Listing the files (list)",
+  "reads_running_title": "SnapRAID is reading the content file",
+  "reads_running_item": "{what}, {array}, since {time} ({elapsed})",
+  "reads_abort": "Stop",
+  "reads_aborting": "Stopping…",
+  "reads_checked": "Checked {when} ({ago}), took {duration}",
+  "reads_checked_no_duration": "Checked {when} ({ago})",
+  "reads_checking": "Checking since {time} ({elapsed})…",
+  "reads_never_checked_diff": "Not checked yet. The check compares every file with the last sync and takes a minute or more; the result stays here until the next check.",
+  "reads_never_checked_dup": "Not searched yet. The search reads the whole content file and takes a minute or more; the result stays here until the next search.",
+  "reads_check_now": "Check now",
+  "reads_stopped": "Stopped, the previous result stays",
+  "server_error_read_aborted": "Stopped by hand",
+  "server_error_read_not_running": "It is not running anymore"
 }

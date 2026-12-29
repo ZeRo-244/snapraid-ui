@@ -12,6 +12,7 @@ import { localize } from "@shared/i18n.ts";
 import type {
   LogFile,
   ParsedSnapRaidConfig,
+  RunningRead,
   Schedule,
   SnapRaidConfig,
   SnapRaidStatus,
@@ -49,6 +50,8 @@ export interface McpDeps {
   missingPaths: (setup: ArraySetup) => Promise<string[]>;
   createArray: (name: string, fileName: string, setup: ArraySetup) => Promise<CreateArrayResult>;
   docsDir: string;
+  // Diffs, duplicate searches and file lists running now (no jobs)
+  runningReads?: () => RunningRead[];
 }
 
 const INSTRUCTIONS = `SnapRAID UI manages SnapRAID arrays on this server: parity protection for data disks, run as
@@ -201,7 +204,7 @@ export const createMcpServer = async (deps: McpDeps): Promise<McpServer> => {
     title: "Array overview",
     description:
       "Health, last sync and scrub, bad blocks, scrub coverage, usage and fill forecast, temperatures and SMART " +
-      "counters per disk, and the running job. From what SnapRAID UI already knows: never wakes a disk. " +
+      "counters per disk, the running job and running reads (diff, dup, list). From what SnapRAID UI already knows: never wakes a disk. " +
       "The status part is missing until the status was read once since SnapRAID UI started (read_status).",
     inputSchema: { array: arrayArg },
     annotations: READ_ONLY,
@@ -227,7 +230,7 @@ export const createMcpServer = async (deps: McpDeps): Promise<McpServer> => {
         lastRuns: config.lastRuns,
       };
     }));
-    return ok({ arrays, job: await describeJob() });
+    return ok({ arrays, job: await describeJob(), reads: deps.runningReads?.() ?? [] });
   });
 
   server.registerTool("read_status", {

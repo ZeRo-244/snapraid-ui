@@ -57,8 +57,8 @@ export const nothingToSyncSince = async (configPath: string, since: string | und
 /** The engine with every diff remembered, whoever ran it (Changes page, scheduler, MCP) */
 export const withRememberedDiffs = (engine: SnapRaidEngine): SnapRaidEngine => ({
   ...wrapJobs(engine, (request, run) => run(request)),
-  readDiff: async (configPath) => {
-    const diff = await engine.readDiff(configPath);
+  readDiff: async (configPath, signal) => {
+    const diff = await engine.readDiff(configPath, signal);
     await rememberDiff(configPath, diff);
     return diff;
   },

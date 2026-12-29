@@ -505,10 +505,12 @@ export const createDaemonEngine = (options: DaemonEngineOptions): SnapRaidEngine
     command: SnapRaidCommand | PowerAction,
     args: string[],
     onMessages: (text: string) => void,
+    signal?: AbortSignal,
   ): Promise<DaemonTask> => {
+    signal?.throwIfAborted();
     ownTasks += 1;
     try {
-      return await scheduleAndFollow(command, args, onMessages);
+      return await scheduleAndFollow(command, args, onMessages, signal);
     } finally {
       ownTasks -= 1;
     }
@@ -518,8 +520,10 @@ export const createDaemonEngine = (options: DaemonEngineOptions): SnapRaidEngine
     command: SnapRaidCommand | PowerAction,
     args: string[],
     onMessages: (text: string) => void,
+    signal?: AbortSignal,
   ): Promise<DaemonTask> => {
     const before = highestNumber(await tasks());
+    let stopSent = false;
     await client.post("/v1/schedule", { tasks: [{ command, ...(args.length ? { args } : {}) }] });
 
     let seenMessages = 0;
@@ -537,6 +541,11 @@ export const createDaemonEngine = (options: DaemonEngineOptions): SnapRaidEngine
         }
         if (task.status !== "queued") {
           const activity = await client.get<DaemonTask>("/v1/activity");
+          // `/v1/stop` ends whatever the daemon runs now: only sent while that is this task
+          if (signal?.aborted && !stopSent && activity?.number === task.number && !FINISHED.has(task.status)) {
+            stopSent = true;
+            await client.post("/v1/stop");
+          }
           const live = activity?.number === task.number ? activity : task;
           const messages = live.messages ?? [];
           if (messages.length > seenMessages) {
@@ -768,9 +777,10 @@ export const createDaemonEngine = (options: DaemonEngineOptions): SnapRaidEngine
       return { status: toStatus(array, disks), exitCode: 0, log: "" };
     },
 
-    readDiff: async () => {
+    readDiff: async (_configPath, signal) => {
       requireIdle();
-      const task = await runTask("diff", [], () => {});
+      const task = await runTask("diff", [], () => {}, signal);
+      signal?.throwIfAborted();
       const report = toDiffReport(await client.get<DaemonArray>("/v1/array?limit_diffs=100000"));
       return { ...report, failed: !diffSucceeded(task) };
     },

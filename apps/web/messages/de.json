@@ -1579,5 +1579,21 @@
   "schedules_guard_max_updated": "Max. geänderte Dateien",
   "schedules_guard_no_limit": "Keine Grenze",
   "schedules_name_optional": "Name (optional)",
-  "schedules_name_hint": "Leer gelassen, wird er nach Aufgabe und Zeit benannt."
+  "schedules_name_hint": "Leer gelassen, wird er nach Aufgabe und Zeit benannt.",
+  "reads_kind_diff": "Suche nach Änderungen (diff)",
+  "reads_kind_dup": "Suche nach Duplikaten (dup)",
+  "reads_kind_list": "Dateiliste (list)",
+  "reads_running_title": "SnapRAID liest die Content-Datei",
+  "reads_running_item": "{what}, {array}, seit {time} ({elapsed})",
+  "reads_abort": "Stoppen",
+  "reads_aborting": "Wird gestoppt…",
+  "reads_checked": "Geprüft {when} ({ago}), Dauer {duration}",
+  "reads_checked_no_duration": "Geprüft {when} ({ago})",
+  "reads_checking": "Prüfung läuft seit {time} ({elapsed})…",
+  "reads_never_checked_diff": "Noch nicht geprüft. Die Prüfung vergleicht jede Datei mit dem letzten Sync und dauert eine Minute oder länger; das Ergebnis bleibt bis zur nächsten Prüfung hier.",
+  "reads_never_checked_dup": "Noch nicht gesucht. Die Suche liest die ganze Content-Datei und dauert eine Minute oder länger; das Ergebnis bleibt bis zur nächsten Suche hier.",
+  "reads_check_now": "Jetzt prüfen",
+  "reads_stopped": "Gestoppt, das vorige Ergebnis bleibt",
+  "server_error_read_aborted": "Von Hand gestoppt",
+  "server_error_read_not_running": "Läuft nicht mehr"
 }

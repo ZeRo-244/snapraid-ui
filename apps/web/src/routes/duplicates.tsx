@@ -1,5 +1,4 @@
 import type { DuplicateDeletion, DuplicateSkip } from '@shared/types'
-import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import {
   AlertTriangle,
@@ -14,6 +13,7 @@ import { useId, useMemo, useState } from 'react'
 import { ConfigBar } from '../components/ConfigBar'
 import { errorMessage, useFeedback } from '../components/Feedback'
 import { PageLayout } from '../components/PageLayout'
+import { ReadState } from '../components/RunningReads'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { LoadingHint } from '../components/Skeleton'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
@@ -23,9 +23,10 @@ import { Card } from '../components/ui/card'
 import { Checkbox } from '../components/ui/checkbox'
 import { Input } from '../components/ui/input'
 import { RadioGroup, RadioGroupItem } from '../components/ui/radio-group'
+import { useCheckRead, useLastRead } from '../hooks/queries'
 import { useJob } from '../hooks/useJob'
 import { useSelectedConfig } from '../hooks/useSelectedConfig'
-import { deleteDuplicates, getDup } from '../lib/api/snapraid'
+import { deleteDuplicates, ReadStoppedError } from '../lib/api/snapraid'
 import {
   type DuplicateCopy,
   type DuplicateGroup,
@@ -65,14 +66,21 @@ interface CleanupResult {
 function DuplicatesPage() {
   const { selectedConfig } = useSelectedConfig()
   const job = useJob()
-  // dup reads only the content file; the page checks which copies are still there
-  const dup = useQuery({
-    queryKey: ['duplicates', selectedConfig],
-    queryFn: () => getDup(selectedConfig),
-    enabled: !!selectedConfig && !job.isRunning,
-    refetchOnWindowFocus: false,
-    retry: false,
-  })
+  // dup reads only the content file, but all of it: only on request. The page shows the last
+  // search until the next; the server checks which copies are still there.
+  const last = useLastRead('dup', selectedConfig || undefined)
+  const check = useCheckRead('dup', selectedConfig || undefined)
+  const { toast } = useFeedback()
+  const runCheck = () =>
+    check.mutate(undefined, {
+      onError: (error) =>
+        error instanceof ReadStoppedError
+          ? toast.info(m.reads_stopped())
+          : toast.error(m.duplicates_error({ error: errorMessage(error) })),
+    })
+  const running = last.data?.running ?? null
+  const checking = check.isPending || !!running
+  const result = last.data?.result
 
   return (
     <PageLayout
@@ -82,33 +90,46 @@ function DuplicatesPage() {
         selectedConfig && (
           <Button
             variant="outline"
-            onClick={() => dup.refetch()}
-            disabled={dup.isFetching || job.isRunning}
+            onClick={runCheck}
+            disabled={checking || job.isRunning}
           >
-            <RefreshCw
-              className={cn('size-4', dup.isFetching && 'animate-spin')}
-            />
+            <RefreshCw className={cn('size-4', checking && 'animate-spin')} />
             {m.recovery_refresh()}
           </Button>
         )
       }
     >
       <ConfigBar>
-        {dup.isLoading ? (
+        <ReadState
+          checkedAt={result?.timestamp}
+          durationMs={last.data?.durationMs}
+          running={running}
+        />
+        {last.isLoading || (checking && !result) ? (
           <LoadingHint>{m.duplicates_loading()}</LoadingHint>
-        ) : dup.error ? (
+        ) : last.error ? (
           <Alert variant="destructive">
             <AlertTriangle />
             <AlertDescription>
-              {m.duplicates_error({ error: errorMessage(dup.error) })}
+              {m.duplicates_error({ error: errorMessage(last.error) })}
             </AlertDescription>
           </Alert>
+        ) : !result ? (
+          <Card className="flex flex-col items-start gap-3 p-6">
+            <p className="text-sm text-muted-foreground">
+              {m.reads_never_checked_dup()}
+            </p>
+            <Button onClick={runCheck} disabled={job.isRunning}>
+              <Search className="size-4" />
+              {m.reads_check_now()}
+            </Button>
+          </Card>
         ) : (
           <DuplicatesContent
             key={selectedConfig}
             configPath={selectedConfig}
-            groups={duplicateGroups(dup.data?.duplicates)}
-            refetch={() => dup.refetch()}
+            groups={duplicateGroups(result.duplicates)}
+            refetch={runCheck}
           />
         )}
       </ConfigBar>

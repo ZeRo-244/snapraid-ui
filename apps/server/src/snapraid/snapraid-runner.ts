@@ -11,8 +11,9 @@ import { STRUCTURED_LOG_ARGS, splitStructuredOutput } from "../parsers/structure
  * Run a SnapRAID command with the structured log on stderr.
  * Returns the structured log and the human readable output.
  */
-const runStructured = async (args: string[]): Promise<{ log: string, text: string }> => {
-  const { stdout, stderr } = await executeSnapraidCommand([...args, ...STRUCTURED_LOG_ARGS]);
+const runStructured = async (args: string[], signal?: AbortSignal): Promise<{ log: string, text: string }> => {
+  const { stdout, stderr } = await executeSnapraidCommand([...args, ...STRUCTURED_LOG_ARGS], signal);
+  signal?.throwIfAborted();
   const { log, text } = splitStructuredOutput(stderr);
   return { log, text: [stdout, text].filter(part => part.trim()).join('\n') };
 };
@@ -35,8 +36,8 @@ export const createSnapRaidRunner = () => {
     /**
      * Run list command
      */
-    runList: async (configPath: string): Promise<ListReport> => {
-      const { log, text } = await runStructured(["list", "-c", configPath, ...LIST_ARGS]);
+    runList: async (configPath: string, signal?: AbortSignal): Promise<ListReport> => {
+      const { log, text } = await runStructured(["list", "-c", configPath, ...LIST_ARGS], signal);
 
       const { files, totalFiles, totalSize, totalLinks } = parseListOutput(log);
 
@@ -53,8 +54,8 @@ export const createSnapRaidRunner = () => {
     /**
      * Run dup command, it only reads the content file
      */
-    runDup: async (configPath: string): Promise<DupReport> => {
-      const { log, text } = await runStructured(["dup", "-c", configPath]);
+    runDup: async (configPath: string, signal?: AbortSignal): Promise<DupReport> => {
+      const { log, text } = await runStructured(["dup", "-c", configPath], signal);
 
       const { duplicates, totalSize } = parseDupOutput(log);
 

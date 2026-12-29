@@ -37,8 +37,11 @@ const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 /**
  * Run a SnapRAID command with the structured log on stderr; the log and the human readable output
  */
-const runStructured = async (args: string[]): Promise<{ code: number; log: string; stdout: string; text: string }> => {
-  const { code, stdout, stderr } = await runCommand(snapraidCommand([...STRUCTURED_LOG_ARGS, ...args]));
+const runStructured = async (
+  args: string[],
+  signal?: AbortSignal,
+): Promise<{ code: number; log: string; stdout: string; text: string }> => {
+  const { code, stdout, stderr } = await runCommand(snapraidCommand([...STRUCTURED_LOG_ARGS, ...args]), { signal });
   const { log, text } = splitStructuredOutput(decode(stderr));
   return { code, log, stdout: decode(stdout), text };
 };
@@ -94,8 +97,9 @@ export const createCliEngine = (logManager: LogManager | null): SnapRaidEngine =
       };
     },
 
-    readDiff: async (configPath) => {
-      const { log, stdout, text } = await runStructured(["diff", "-c", configPath]);
+    readDiff: async (configPath, signal) => {
+      const { log, stdout, text } = await runStructured(["diff", "-c", configPath], signal);
+      signal?.throwIfAborted();
       return {
         ...parseDiffOutput(log),
         failed: !/^summary:exit:/m.test(log),
