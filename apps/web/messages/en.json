@@ -907,6 +907,8 @@
   "logs_retention_both": "Retention {files} files or {days} days",
   "logs_retention_files": "Retention {files} files",
   "logs_retention_days": "Retention {days} days",
+  "logs_daemon_read_only": "{count} from snapraid-daemon: read-only, retention doesn't apply",
+  "logs_retention_daemon_note": "snapraid-daemon's logs are read-only here: these limits and Clean Old don't delete them. The daemon removes its own logs (sys_log_retention_days in snapraidd.conf).",
   "disks_col_disk": "Disk",
   "disks_col_type": "Type",
   "disks_col_usage": "Usage",

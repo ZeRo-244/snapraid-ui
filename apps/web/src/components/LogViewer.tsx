@@ -547,7 +547,7 @@ export const LogViewer = ({ selectedLog, onSelectLog }: LogViewerProps) => {
               label={m.common_delete()}
               variant="ghostDestructive"
               onClick={() => handleDelete(selectedLog)}
-              disabled={isRunning || !log}
+              disabled={isRunning || !log || log.readOnly}
             >
               <Trash2 />
             </IconAction>

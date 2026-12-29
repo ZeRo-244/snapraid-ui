@@ -893,6 +893,8 @@
   "logs_retention_both": "Aufbewahrung {files} Dateien oder {days} Tage",
   "logs_retention_files": "Aufbewahrung {files} Dateien",
   "logs_retention_days": "Aufbewahrung {days} Tage",
+  "logs_daemon_read_only": "{count} von snapraid-daemon: schreibgeschützt, Aufbewahrung gilt nicht",
+  "logs_retention_daemon_note": "Die Logs von snapraid-daemon sind hier schreibgeschützt: diese Grenzen und „Alte löschen“ löschen sie nicht. Der Daemon entfernt seine Logs selbst (sys_log_retention_days in snapraidd.conf).",
   "disks_col_disk": "Festplatte",
   "disks_col_type": "Typ",
   "disks_col_usage": "Belegung",

@@ -19,6 +19,7 @@ import { Label } from './ui/label'
 
 interface LogRetentionDialogProps {
   retention: { maxFiles: number; maxAge: number }
+  daemonLogs?: boolean // snapraid-daemon's logs are listed, the limits don't apply to them
   onClose: () => void
 }
 
@@ -31,6 +32,7 @@ const isValid = (field: string) => /^\d{0,5}$/.test(field)
  */
 export const LogRetentionDialog = ({
   retention,
+  daemonLogs = false,
   onClose,
 }: LogRetentionDialogProps) => {
   const { toast } = useFeedback()
@@ -60,6 +62,11 @@ export const LogRetentionDialog = ({
           <DialogHeader>
             <DialogTitle>{m.logs_retention_edit()}</DialogTitle>
             <DialogDescription>{m.logs_retention_intro()}</DialogDescription>
+            {daemonLogs && (
+              <p className="text-sm text-muted-foreground">
+                {m.logs_retention_daemon_note()}
+              </p>
+            )}
           </DialogHeader>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">

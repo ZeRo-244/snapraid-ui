@@ -879,6 +879,8 @@
   "logs_retention_both": "Conservazione {files} file o {days} giorni",
   "logs_retention_files": "Conservazione {files} file",
   "logs_retention_days": "Conservazione {days} giorni",
+  "logs_daemon_read_only": "{count} da snapraid-daemon: sola lettura, la conservazione non si applica",
+  "logs_retention_daemon_note": "I log di snapraid-daemon qui sono in sola lettura: questi limiti e «Pulisci vecchi» non li eliminano. Il daemon rimuove i propri log (sys_log_retention_days in snapraidd.conf).",
   "disks_col_disk": "Disco",
   "disks_col_type": "Tipo",
   "disks_col_usage": "Utilizzo",

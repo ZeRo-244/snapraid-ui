@@ -126,7 +126,8 @@ export const LogListItem = ({
           )
         )}
       </button>
-      {!isRunning && (
+      {/* snapraid-daemon's logs belong to the daemon, the UI only reads them */}
+      {!isRunning && !log.readOnly && (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

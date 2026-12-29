@@ -35,8 +35,30 @@ export { parseRunResult };
 const KEEP_NEWEST: SnapRaidCommand[] = ["sync", "scrub", "check", "fix"];
 
 const LOG_NAME = /^([\w-]+)-(\d{8})-(\d{6})\.log$/;
+// snapraid-daemon names its task logs YYYYMMDD-HHMMSS-<command>.log, in local time
+const DAEMON_LOG_NAME = /^(\d{8})-(\d{6})-(\w+)\.log$/;
 
-export const createLogManager = (logDirectory: string): LogManager => {
+const parseLocalTimestamp = (dateStr: string, timeStr: string): string =>
+  new Date(
+    Number(dateStr.slice(0, 4)), Number(dateStr.slice(4, 6)) - 1, Number(dateStr.slice(6, 8)),
+    Number(timeStr.slice(0, 2)), Number(timeStr.slice(2, 4)), Number(timeStr.slice(4, 6)),
+  ).toISOString();
+
+/** Command and start time from a log name, either the UI's or snapraid-daemon's */
+const parseLogName = (filename: string, daemon: boolean): { command: string; timestamp: string } | null => {
+  if (daemon) {
+    const match = filename.match(DAEMON_LOG_NAME);
+    return match ? { command: match[3], timestamp: parseLocalTimestamp(match[1], match[2]) } : null;
+  }
+  const match = filename.match(LOG_NAME);
+  return match ? { command: match[1], timestamp: parseLogTimestamp(match[2], match[3]) } : null;
+};
+
+/**
+ * `daemonLogDirectory`: where snapraid-daemon writes its task logs, when it runs the jobs. Those logs
+ * are listed and readable, but never deleted or rotated here: the daemon owns them.
+ */
+export const createLogManager = (logDirectory: string, daemonLogDirectory?: string): LogManager => {
   // Outcome and config of each log, read once per file version; the list is reloaded often
   const summaryCache = new Map<string, { key: string; result: RunResult; configPath?: string }>();
 
@@ -88,33 +110,43 @@ export const createLogManager = (logDirectory: string): LogManager => {
    */
   const listLogs = async (): Promise<LogFile[]> => {
     try {
-      const entries: Array<{ name: string; path: string }> = [];
+      const entries: Array<{ name: string; path: string; daemon: boolean }> = [];
       for (const entry of await readdir(logDirectory, { withFileTypes: true })) {
         if (entry.isFile() && entry.name.endsWith(".log")) {
-          entries.push({ name: entry.name, path: resolve(logDirectory, entry.name) });
+          entries.push({ name: entry.name, path: resolve(logDirectory, entry.name), daemon: false });
+        }
+      }
+      if (daemonLogDirectory) {
+        try {
+          for (const entry of await readdir(daemonLogDirectory, { withFileTypes: true })) {
+            if (entry.isFile() && DAEMON_LOG_NAME.test(entry.name)) {
+              entries.push({ name: entry.name, path: resolve(daemonLogDirectory, entry.name), daemon: true });
+            }
+          }
+        } catch (error) {
+          // Not mounted (yet): the UI's own logs still count
+          if (!isNotFound(error)) console.error(`Failed to list snapraid-daemon logs in ${daemonLogDirectory}:`, error);
         }
       }
 
       const logs = await Promise.all(
-        entries.map(async ({ name: filename, path }): Promise<LogFile | null> => {
+        entries.map(async ({ name: filename, path, daemon }): Promise<LogFile | null> => {
+          const parsed = parseLogName(filename, daemon);
+          if (!parsed) return null;
+
           const stat = await statFile(path);
-          const match = filename.match(LOG_NAME);
-          
-          if (!match) return null;
-          
-          const [, command, dateStr, timeStr] = match;
-          const timestamp = parseLogTimestamp(dateStr, timeStr);
           const summary = await readLogSummary(path, stat);
 
           return {
             filename,
             path,
-            command: command as SnapRaidCommand,
-            timestamp,
+            command: parsed.command as SnapRaidCommand,
+            timestamp: parsed.timestamp,
             size: stat.size,
             modified: stat.mtime.toISOString(),
             result: summary?.result,
             configPath: summary?.configPath,
+            ...(daemon ? { readOnly: true } : {}),
           };
         })
       );
@@ -167,10 +199,11 @@ export const createLogManager = (logDirectory: string): LogManager => {
     return null;
   };
 
-  // Names come from the URL: only a log of this directory, no path out of it
+  // Names come from the URL: only a log of these directories, no path out of them
   const logPathOf = (filename: string): string => {
-    if (!LOG_NAME.test(filename)) throw new Error(`Log file not found: ${filename}`);
-    return join(logDirectory, filename);
+    if (LOG_NAME.test(filename)) return join(logDirectory, filename);
+    if (daemonLogDirectory && DAEMON_LOG_NAME.test(filename)) return join(daemonLogDirectory, filename);
+    throw new Error(`Log file not found: ${filename}`);
   };
 
   /**
@@ -193,7 +226,7 @@ export const createLogManager = (logDirectory: string): LogManager => {
    * array stay: the dashboard and the check report read them, and a scrub can be longer ago than maxAge.
    */
   const rotateLogs = async (maxFiles: number, maxAge: number): Promise<number> => {
-    const logs = await listLogs();
+    const logs = (await listLogs()).filter((log) => !log.readOnly);
     const now = Date.now();
     const maxAgeMs = maxAge * 24 * 60 * 60 * 1000; // days to milliseconds
 
@@ -230,6 +263,9 @@ export const createLogManager = (logDirectory: string): LogManager => {
    * Delete a specific log file
    */
   const deleteLog = async (filename: string): Promise<void> => {
+    if (!LOG_NAME.test(filename)) {
+      throw new Error(`Log file can't be deleted here, snapraid-daemon keeps it: ${filename}`);
+    }
     const logPath = logPathOf(filename);
     try {
       await remove(logPath);

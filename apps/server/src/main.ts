@@ -124,7 +124,11 @@ const main = async (): Promise<void> => {
   const port = Number(process.env.PORT ?? 8080);
 
   // Initialize log manager
-  const logManager = createLogManager(resolveFromBase(config.logs.directory));
+  // snapraid-daemon's task logs, when its folder is mounted into the container
+  const logManager = createLogManager(
+    resolveFromBase(config.logs.directory),
+    process.env.SNAPRAID_DAEMON_LOGS || undefined,
+  );
   await logManager.ensureLogDirectory();
 
   // Inject broadcast function into snapraid routes

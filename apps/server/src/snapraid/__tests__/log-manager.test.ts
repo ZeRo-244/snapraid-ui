@@ -142,3 +142,49 @@ test("log rotation - the last sync and scrub of each array stay, however old", a
     await rm(dir, { recursive: true });
   }
 });
+
+test("snapraid-daemon's logs - listed and readable, never deleted or rotated", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "snapraid-test-"));
+  const daemonDir = await mkdtemp(join(tmpdir(), "snapraid-daemon-test-"));
+  try {
+    await writeFile(join(dir, "sync-20260930-010000.log"), syncLog("/cfg/a.conf", "ok"));
+    await writeFile(join(daemonDir, "20260930-120957-scrub.log"), "conf:file:/etc/snapraid.conf\nsummary:exit:ok");
+    await writeFile(join(daemonDir, "20260930-130000-down_idle.log"), "conf:file:/etc/snapraid.conf");
+    // Not a daemon task log: left out
+    await writeFile(join(daemonDir, "sync-latest.log"), "EXIT=0");
+    const logs = createLogManager(dir, daemonDir);
+
+    const listed = await logs.listLogs();
+    expect(listed.map((log) => [log.filename, log.command, log.readOnly ?? false])).toEqual([
+      ["20260930-130000-down_idle.log", "down_idle", true],
+      ["20260930-120957-scrub.log", "scrub", true],
+      ["sync-20260930-010000.log", "sync", false],
+    ]);
+    // Local time, as the daemon writes it
+    const scrub = listed.find((log) => log.command === "scrub");
+    expect(scrub?.timestamp).toEqual(new Date(2026, 8, 30, 12, 9, 57).toISOString());
+    expect(scrub?.result).toEqual("ok");
+
+    expect(await logs.readLog("20260930-120957-scrub.log")).toContain("summary:exit:ok");
+    await assertRejects(() => logs.readLog("sync-latest.log"));
+    await assertRejects(() => logs.deleteLog("20260930-120957-scrub.log"));
+
+    expect(await logs.rotateLogs(1, 0)).toEqual(0);
+    expect((await logs.listLogs()).length).toEqual(3);
+    expect(readFileSync(join(daemonDir, "20260930-120957-scrub.log"), "utf8")).toContain("summary:exit:ok");
+  } finally {
+    await rm(dir, { recursive: true });
+    await rm(daemonDir, { recursive: true });
+  }
+});
+
+test("snapraid-daemon's logs - a folder that is not there leaves the UI's own logs", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "snapraid-test-"));
+  try {
+    await writeFile(join(dir, "sync-20260930-010000.log"), syncLog("/cfg/a.conf", "ok"));
+    const logs = createLogManager(dir, join(dir, "missing"));
+    expect((await logs.listLogs()).map((log) => log.filename)).toEqual(["sync-20260930-010000.log"]);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});

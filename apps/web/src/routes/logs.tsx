@@ -65,9 +65,12 @@ function LogsPage() {
         : maxAge > 0
           ? m.logs_retention_days({ days: maxAge })
           : undefined
+  // snapraid-daemon's logs are only read here, retention and Clean Old never delete them
+  const daemonLogs = logs?.filter((log) => log.readOnly).length ?? 0
   const description = [
     logs && m.log_list_count({ count: logs.length }),
     retention,
+    daemonLogs > 0 && m.logs_daemon_read_only({ count: daemonLogs }),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -114,6 +117,7 @@ function LogsPage() {
       {editRetention && config && (
         <LogRetentionDialog
           retention={config.logs}
+          daemonLogs={daemonLogs > 0}
           onClose={() => setEditRetention(false)}
         />
       )}

@@ -143,6 +143,7 @@ export interface LogFile {
   modified?: string; // ISO string, last write; the end of the run once it has finished
   result?: RunResult; // Outcome read from the structured log, missing if it could not be read
   configPath?: string; // `conf:file` of the run
+  readOnly?: boolean; // snapraid-daemon's log: listed and readable, not deleted or rotated by the UI
 }
 
 export interface RunningJob {
