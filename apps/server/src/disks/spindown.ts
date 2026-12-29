@@ -195,15 +195,19 @@ export const createSpindownMonitor = (isBusy: () => boolean, deviceNodes?: Devic
   let timer: ReturnType<typeof setInterval> | undefined;
   let running = false;
 
-  // `snapraid devices` needs the devices; without them (a container that only reaches the disks
-  // through snapraid-daemon) the engine's device nodes and sysfs give the same mapping
+  // With the engine's device nodes (snapraid-daemon) sysfs gives the mapping without touching a
+  // disk. `snapraid devices` comes last: it needs the devices, and before it fails without them (a
+  // container that only reaches the disks through the daemon) it opens every disk's folder, which
+  // can wake a sleeping disk.
   const devicesOf = async (configPath: string): Promise<DeviceInfo[]> => {
+    if (deviceNodes) {
+      const nodes = await deviceNodes(configPath).catch(() => []);
+      const found = (await Promise.all(nodes.map(({ diskName, device }) => deviceFromSys(diskName, device))))
+        .filter((device): device is DeviceInfo => device !== null);
+      if (found.length > 0) return found;
+    }
     const { stdout } = await executeSnapraidCommand(["devices", "-c", configPath]);
-    const listed = parseDevicesOutput(stdout);
-    if (listed.length > 0 || !deviceNodes) return listed;
-    const nodes = await deviceNodes(configPath).catch(() => []);
-    const found = await Promise.all(nodes.map(({ diskName, device }) => deviceFromSys(diskName, device)));
-    return found.filter((device): device is DeviceInfo => device !== null);
+    return parseDevicesOutput(stdout);
   };
 
   // While a job runs SnapRAID holds its lock: the known mapping is used then, however old
