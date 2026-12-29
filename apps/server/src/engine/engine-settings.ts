@@ -1,8 +1,16 @@
 // Which engine runs SnapRAID (engine.json), and the engine built from it
 import { existsSync } from "../system/fs.ts";
-import { type DaemonCheck, type DaemonTarget, type DaemonWarning, type EngineSettings, SECRET_MASK } from "@shared/types.ts";
+import {
+  type DaemonCheck,
+  type DaemonTarget,
+  type DaemonWarning,
+  type EngineSettings,
+  type ParsedSnapRaidConfig,
+  SECRET_MASK,
+} from "@shared/types.ts";
 import { resolveFromBase } from "../config/config.ts";
-import { createDaemonClient, createDaemonEngine, type DaemonArray, DaemonError } from "./daemon-engine.ts";
+import { createDaemonClient, createDaemonEngine, type DaemonArray, type DaemonDisks, DaemonError } from "./daemon-engine.ts";
+import { parseSnapRaidConfig } from "../config/config-parser.ts";
 import type { SnapRaidEngine } from "./engine.ts";
 import { writeTextFileAtomic } from "../system/atomic-write.ts";
 import { readFile } from "node:fs/promises";
@@ -131,6 +139,25 @@ interface DaemonConfig {
 
 const isSet = (value: string | number | undefined) => value !== undefined && String(value).trim() !== "" && String(value).trim() !== "0";
 
+const dirOf = (path = "") => (path.endsWith("/") ? path : `${path}/`);
+
+/**
+ * Whether the daemon serves the array of the UI's config: the same data disks at the same
+ * directories and the same parity files. The paths of the config files say nothing when the UI
+ * runs in a container (its /app/snapraid/snapraid.conf is the host's file under another name).
+ */
+export const sameArray = (config: ParsedSnapRaidConfig, disks: DaemonDisks): boolean => {
+  const ours = [
+    ...Object.entries(config.data).map(([name, dir]) => `data ${name} ${dirOf(dir)}`),
+    ...config.parity.map((parity) => `${parity.keyword} ${parity.paths.join(",")}`),
+  ].sort();
+  const theirs = [
+    ...(disks.data_disks ?? []).map((disk) => `data ${disk.name} ${dirOf(disk.splits?.[0]?.path)}`),
+    ...(disks.parity_disks ?? []).map((disk) => `${disk.name} ${(disk.splits ?? []).map((split) => split.path).join(",")}`),
+  ].sort();
+  return ours.length > 0 && ours.join("\n") === theirs.join("\n");
+};
+
 /**
  * Whether the daemon answers, which array it serves, and what it does on its own that
  * SnapRAID UI also does (they would both run)
@@ -138,6 +165,7 @@ const isSet = (value: string | number | undefined) => value !== undefined && Str
 export const checkDaemon = async (
   settings: DaemonTarget,
   fetchFn: typeof fetch = fetch,
+  readConfig: (path: string) => Promise<ParsedSnapRaidConfig> = parseSnapRaidConfig,
 ): Promise<DaemonCheck> => {
   const client = createDaemonClient(settings, fetchFn);
   try {
@@ -151,7 +179,12 @@ export const checkDaemon = async (
     if (isSet(config.hook_docker_pause)) warnings.push("docker_pause");
     if (isSet(config.notify_result) || isSet(config.notify_start)) warnings.push("notifications");
     if (settings.configPath && array.engine_conf && array.engine_conf !== resolveFromBase(settings.configPath)) {
-      warnings.push("other_array");
+      // Another path can be the same file seen from a container: then the disks tell
+      const [disks, ours] = await Promise.all([
+        client.get<DaemonDisks>("/v2/disks"),
+        readConfig(resolveFromBase(settings.configPath)).catch(() => null),
+      ]);
+      if (!ours || !sameArray(ours, disks)) warnings.push("other_array");
     }
     return {
       ok: true,

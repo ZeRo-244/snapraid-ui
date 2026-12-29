@@ -3,6 +3,7 @@ import { SECRET_MASK } from "@shared/types.ts";
 import {
   buildEngine,
   checkDaemon,
+  sameArray,
   DEFAULT_ENGINE_SETTINGS,
   maskEngineSecrets,
   normalizeEngineSettings,
@@ -92,4 +93,42 @@ test("checkDaemon - versions, the array it serves and what it would run next to 
   const down = await checkDaemon(target(), (() => Promise.reject(new TypeError("refused"))) as unknown as typeof fetch);
   expect(down.ok).toEqual(false);
   expect(down.error?.includes("not reachable")).toBeTruthy();
+});
+
+const CONFIG = {
+  parity: [{ level: 1, keyword: "parity", paths: ["/mnt/parity1/snapraid.parity"] }],
+  content: [],
+  data: { d1: "/mnt/d1/", d2: "/mnt/d2" },
+  pendingRemoval: [],
+  exclude: [],
+};
+const DISKS = {
+  data_disks: [{ name: "d1", splits: [{ path: "/mnt/d1/" }] }, { name: "d2", splits: [{ path: "/mnt/d2/" }] }],
+  parity_disks: [{ name: "parity", splits: [{ path: "/mnt/parity1/snapraid.parity" }] }],
+};
+
+test("sameArray - the same disks at the same places, whatever the config file is called", () => {
+  expect(sameArray(CONFIG, DISKS)).toEqual(true);
+  expect(sameArray(CONFIG, { ...DISKS, data_disks: [DISKS.data_disks[0]] })).toEqual(false);
+  expect(sameArray(CONFIG, { ...DISKS, data_disks: [DISKS.data_disks[0], { name: "d2", splits: [{ path: "/srv/d2/" }] }] }))
+    .toEqual(false);
+  expect(sameArray(CONFIG, { ...DISKS, parity_disks: [{ name: "parity", splits: [{ path: "/mnt/parity2/snapraid.parity" }] }] }))
+    .toEqual(false);
+});
+
+test("checkDaemon - a config under another path is fine when the daemon has the same disks", async () => {
+  const fetchFn = ((input: string) => {
+    const body = input.endsWith("/v1/array")
+      ? { engine_conf: "/etc/snapraid.conf" }
+      : input.endsWith("/v2/disks")
+      ? DISKS
+      : {};
+    return Promise.resolve(new Response(JSON.stringify(body)));
+  }) as typeof fetch;
+
+  expect((await checkDaemon(target(), fetchFn, () => Promise.resolve(CONFIG))).warnings).toEqual([]);
+  expect((await checkDaemon(target(), fetchFn, () => Promise.resolve({ ...CONFIG, data: { d1: "/mnt/d1/" } }))).warnings)
+    .toEqual(["other_array"]);
+  // A config the UI cannot read is no proof: the warning stays
+  expect((await checkDaemon(target(), fetchFn, () => Promise.reject(new Error("missing")))).warnings).toEqual(["other_array"]);
 });
