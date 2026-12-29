@@ -48,6 +48,7 @@ const SECTOR_ATTRIBUTES: Record<number, SectorAttribute> = {
 };
 
 export const CRC_ATTRIBUTE_ID = 199;
+export const UNCORRECTABLE_ATTRIBUTE_ID = 187;
 
 const ERROR_ATTRIBUTES: Record<number, ErrorAttribute> = {
   187: "reported_uncorrectable", // Read errors the disk could not correct with ECC
@@ -59,9 +60,11 @@ const rawCount = (raw: string): number => {
   return Number.isNaN(count) ? 0 : count;
 };
 
-// Transfer errors that stopped growing are a past cable problem, nothing to watch
-const isStableCrc = (attribute: SmartAttribute, disk?: SmartDiskInfo) =>
-  attribute.id === CRC_ATTRIBUTE_ID && disk?.crcStableSince !== undefined;
+// Transfer errors that stopped growing are a past cable problem, read errors that stopped growing
+// an old incident: nothing to watch until they grow again
+const isStableCount = (attribute: SmartAttribute, disk?: SmartDiskInfo) =>
+  (attribute.id === CRC_ATTRIBUTE_ID && disk?.crcStableSince !== undefined) ||
+  (attribute.id === UNCORRECTABLE_ATTRIBUTE_ID && disk?.uncorrectableStableSince !== undefined);
 
 /**
  * How alarming a single attribute is, to highlight it in the attribute table
@@ -69,7 +72,7 @@ const isStableCrc = (attribute: SmartAttribute, disk?: SmartDiskInfo) =>
 export const attributeLevel = (attribute: SmartAttribute, disk?: SmartDiskInfo): SmartLevel => {
   if (attribute.whenFailed === "now") return "critical";
   if (attribute.whenFailed === "past") return "warning";
-  if (isStableCrc(attribute, disk)) return "ok";
+  if (isStableCount(attribute, disk)) return "ok";
   const watched = SECTOR_ATTRIBUTES[attribute.id] ?? ERROR_ATTRIBUTES[attribute.id];
   return watched && rawCount(attribute.raw) > 0 ? "warning" : "ok";
 };
@@ -91,7 +94,7 @@ export const assessSmart = (
 
   (disk.attributes ?? []).forEach((attribute) => {
     const count = rawCount(attribute.raw);
-    if (count === 0 || isStableCrc(attribute, disk)) return;
+    if (count === 0 || isStableCount(attribute, disk)) return;
     const sector = SECTOR_ATTRIBUTES[attribute.id];
     if (sector) found.push({ level: "warning", reason: { kind: "sectors", attribute: sector, count } });
     const error = ERROR_ATTRIBUTES[attribute.id];

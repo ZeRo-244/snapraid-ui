@@ -17,6 +17,7 @@ import {
   getWearColor,
   LEVEL_STYLES,
   StableCrcNote,
+  StableUncorrectableNote,
   StatusBadge,
   TEMPERATURE_BAR,
   TEMPERATURE_TEXT,
@@ -265,6 +266,7 @@ export const DiskCard = ({
       )}
 
       <StableCrcNote disk={disk} />
+      <StableUncorrectableNote disk={disk} />
     </Card>
   )
 }

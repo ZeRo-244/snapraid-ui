@@ -233,6 +233,7 @@ export interface SmartDiskInfo {
   errorProtocol?: number; // Error log entries, harmless in most cases
   standby?: boolean; // Asleep; smartctl leaves it alone instead of spinning it up, so there is no data
   crcStableSince?: string; // ISO date since the transfer error count has not grown, it is then harmless
+  uncorrectableStableSince?: string; // ISO date since the count of uncorrectable read errors has not grown, an old incident
   attributes?: SmartAttribute[];
 }
 

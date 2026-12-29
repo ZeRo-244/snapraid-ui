@@ -1,6 +1,7 @@
 import {
   attributeLevel,
   CRC_ATTRIBUTE_ID,
+  UNCORRECTABLE_ATTRIBUTE_ID,
   CRITICAL_CELSIUS,
   CRITICAL_FAILURE_PROBABILITY,
   CRITICAL_WEAR_PERCENT,
@@ -214,6 +215,24 @@ export const StableCrcNote = ({ disk }: { disk: SmartDiskInfo }) => {
       {m.smart_crc_stable({
         count: Number.parseInt(raw, 10).toLocaleString(getLocale()),
         date: new Date(disk.crcStableSince).toLocaleDateString(getLocale()),
+      })}
+    </p>
+  )
+}
+
+// Uncorrectable read errors that stopped growing, an old incident worth a mention but no warning
+export const StableUncorrectableNote = ({ disk }: { disk: SmartDiskInfo }) => {
+  const raw = disk.attributes?.find(
+    (attr) => attr.id === UNCORRECTABLE_ATTRIBUTE_ID,
+  )?.raw
+  if (!disk.uncorrectableStableSince || !raw) return null
+  return (
+    <p className="text-xs text-muted-foreground">
+      {m.smart_uncorrectable_stable({
+        count: Number.parseInt(raw, 10).toLocaleString(getLocale()),
+        date: new Date(disk.uncorrectableStableSince).toLocaleDateString(
+          getLocale(),
+        ),
       })}
     </p>
   )

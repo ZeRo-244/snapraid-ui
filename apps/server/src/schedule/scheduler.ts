@@ -12,7 +12,7 @@ import { existsSync } from "../system/fs.ts";
 import { resolveFromBase } from "../config/config.ts";
 import { failedReport, isSuccessful, type RunReport } from "../snapraid/run-report.ts";
 import { isReplacementInProgress } from "../disks/disk-replacement.ts";
-import { withCrcBaseline } from "../smart/smart-baseline.ts";
+import { withSmartBaseline } from "../smart/smart-baseline.ts";
 import { recordSmartHistory } from "../smart/smart-history.ts";
 import { heartbeatAfterRun, notifyRun, notifySkipped, notifySmart } from "../notifications/notification-events.ts";
 import { msg } from "@shared/i18n.ts";
@@ -306,7 +306,7 @@ export const executeScheduledCommand = async (
         });
         reports.push(report);
         if (smart) {
-          const disks = await withCrcBaseline(snapraidConfigPath, smart);
+          const disks = await withSmartBaseline(snapraidConfigPath, smart);
           await recordSmartHistory(snapraidConfigPath, disks);
           await notifySmart(snapraidConfigPath, disks, degraded);
         }
