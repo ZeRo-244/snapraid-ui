@@ -8,6 +8,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrayHealthPanel } from '../components/ArrayHealthPanel'
 import { CheckDialog } from '../components/CheckDialog'
+import { TouchDialog } from '../components/TouchDialog'
 import { CheckViewer } from '../components/CheckViewer'
 import { ConfigBar } from '../components/ConfigBar'
 import { DisksPanel } from '../components/DisksPanel'
@@ -88,6 +89,7 @@ function Dashboard() {
   const [showSyncPreview, setShowSyncPreview] = useState(false)
   const [showScrubDialog, setShowScrubDialog] = useState(false)
   const [showCheckDialog, setShowCheckDialog] = useState(false)
+  const [showTouchDialog, setShowTouchDialog] = useState(false)
   const [report, setReport] = useState<Report | null>(null)
 
   const { data: parsedConfig, isLoading: isConfigLoading } =
@@ -298,6 +300,12 @@ function Dashboard() {
         return
       }
 
+      // Touch changes file times on the data disks, it runs only after asking
+      if (command === 'touch') {
+        setShowTouchDialog(true)
+        return
+      }
+
       if (isReportCommand(command)) {
         await openReport(command)
         return
@@ -417,7 +425,7 @@ function Dashboard() {
           onAbort={job.abort}
           onFixErrors={handleFixErrors}
           onScrubBad={() => runCommand('scrub', ['-p', 'bad'])}
-          onTouch={() => runCommand('touch')}
+          onTouch={() => executeCommand('touch')}
           actionsDisabled={actionsDisabled}
           smartCritical={smartCritical}
           smartWatch={smartWatch}
@@ -493,6 +501,16 @@ function Dashboard() {
             onConfirm={(args) => {
               setShowScrubDialog(false)
               runCommand('scrub', args)
+            }}
+          />
+        )}
+
+        {showTouchDialog && (
+          <TouchDialog
+            onClose={() => setShowTouchDialog(false)}
+            onConfirm={() => {
+              setShowTouchDialog(false)
+              runCommand('touch')
             }}
           />
         )}
