@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   deviceFromSys,
+  ioChanged,
   notePowerChange,
   powerDisplayChanges,
   parseDiskstats,
@@ -226,4 +227,22 @@ test("withWatchedSmart - a disk the watch shows awake is no longer in standby, a
     .toEqual([["d1", false, 47], ["parity", true, 50], ["d2", true, undefined]]);
   // Power display off: the engine's states stand
   expect(withWatchedSmart(disks, status(false, watched), "/c.conf")).toBe(disks);
+});
+
+test("updateWatchedDisks - io marks reads or writes since the check before, ioChanged when that flips", () => {
+  const first = run(new Map(), "10/20", "30/40", 0);
+  // A first sight says nothing about activity right now
+  expect([...first.disks.values()].map((disk) => disk.io)).toEqual([false, false]);
+
+  const busy = run(first.disks, "11/20", "30/40", 1);
+  expect([...busy.disks.values()].map((disk) => [disk.disk, disk.io])).toEqual([["d1", true], ["parity", false]]);
+  expect(ioChanged(first.disks, busy.disks)).toEqual(true);
+
+  // Still reading: no change to push
+  const stillBusy = run(busy.disks, "12/20", "30/40", 2);
+  expect(ioChanged(busy.disks, stillBusy.disks)).toEqual(false);
+
+  const quiet = run(stillBusy.disks, "12/20", "30/40", 3);
+  expect(quiet.disks.get("/c.conf|d1")?.io).toEqual(false);
+  expect(ioChanged(stillBusy.disks, quiet.disks)).toEqual(true);
 });

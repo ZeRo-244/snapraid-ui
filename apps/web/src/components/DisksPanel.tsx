@@ -11,7 +11,13 @@ import type {
 } from '@shared/types'
 import { diskFreeSeries, forecastFill } from '@shared/usage-forecast'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, ArrowUpFromLine, Moon, MoreHorizontal } from 'lucide-react'
+import {
+  Activity,
+  ArrowRight,
+  ArrowUpFromLine,
+  Moon,
+  MoreHorizontal,
+} from 'lucide-react'
 import { lazy, type ReactNode, Suspense, useState } from 'react'
 import { cn, formatGB, usageBarColor } from '../lib/utils'
 import * as m from '../paraglide/messages'
@@ -157,6 +163,25 @@ const PowerDot = ({
   )
 }
 
+// Like a disk activity LED: reads or writes in the I/O watch's last interval (5 s). Only where the
+// watch follows the disk (snapraid-daemon with the power display on), else nothing is shown.
+const IoIndicator = ({ io }: { io: boolean | undefined }) => {
+  if (io === undefined) return null
+  const label = io ? m.disks_io_active() : m.disks_io_none()
+  return (
+    <Activity
+      className={cn(
+        'size-3.5 shrink-0 transition-colors',
+        io ? 'text-primary' : 'text-muted-foreground/30',
+      )}
+      role="img"
+      aria-label={label}
+    >
+      <title>{label}</title>
+    </Activity>
+  )
+}
+
 const TONE_STROKE = {
   ok: 'stroke-muted-foreground/60',
   warm: 'stroke-yellow-600',
@@ -292,6 +317,7 @@ const DiskRow = ({
   isParity,
   paths,
   power,
+  io,
   percent,
   barClass,
   files,
@@ -307,6 +333,7 @@ const DiskRow = ({
   isParity: boolean
   paths: string[]
   power: DiskPowerStatus['status'] | undefined
+  io?: boolean
   percent: number | undefined
   barClass: string
   files: ReactNode
@@ -321,6 +348,7 @@ const DiskRow = ({
     <TableCell>
       <div className="flex items-center gap-2.5">
         <PowerDot state={power} />
+        <IoIndicator io={io} />
         <div className="min-w-0 max-w-36 flex-1 @4xl:max-w-64">
           <p className="truncate font-medium">{name}</p>
           {paths.map((path) => (
@@ -553,6 +581,7 @@ export const DisksPanel = ({
   const powerByName = new Map(
     powerStates?.map((disk) => [disk.name, disk.status]),
   )
+  const ioByName = new Map(powerStates?.map((disk) => [disk.name, disk.io]))
   const issueByDisk = new Map(
     status?.diskIssues?.map((issue) => [`${issue.type}:${issue.disk}`, issue]),
   )
@@ -618,6 +647,7 @@ export const DisksPanel = ({
               isParity={false}
               paths={[path]}
               power={power}
+              io={ioByName.get(name)}
               percent={percent}
               barClass={usageBarColor(percent ?? 0)}
               files={
@@ -674,6 +704,7 @@ export const DisksPanel = ({
               isParity
               paths={parity.paths}
               power={power}
+              io={ioByName.get(parity.keyword)}
               percent={filesystem?.percent}
               // The parity file fills its disk by design, the check below is what matters
               barClass="bg-purple-500"

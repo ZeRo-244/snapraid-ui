@@ -291,6 +291,8 @@
   "disks_parity_too_small": "Zu klein: Die Parität kann bis {capacity} wachsen, {disk} belegt aber {used}. Der Sync wird fehlschlagen.",
   "disks_parity_unreachable": "Paritäts-Disk nicht erreichbar",
   "disks_power_active": "Aktiv",
+  "disks_io_active": "Lese- oder Schreibzugriffe in den letzten 5 s",
+  "disks_io_none": "Kein Zugriff in den letzten 5 s",
   "disks_power_idle": "Leerlauf",
   "disks_power_standby": "Standby (abgeschaltet)",
   "sync_preview_title": "Sync vorbereiten",

@@ -86,6 +86,8 @@ export const updateWatchedDisks = (
       const key = keyOf(configPath, device.diskName);
       const before = previous.get(key);
       const active = !before || before.counters !== counters || before.device !== device.device;
+      // Activity right now, for the display: a first sight says nothing about it
+      const io = !!before && before.device === device.device && before.counters !== counters;
       const lastActivity = active ? now.toISOString() : before.lastActivity;
       const idleFor = now.getTime() - new Date(lastActivity).getTime();
       // For the power display a disk seen for the first time counts as asleep until its counters
@@ -107,6 +109,7 @@ export const updateWatchedDisks = (
         lastActivity,
         spunDownAt: active ? undefined : before.spunDownAt,
         assumedAsleepAt,
+        io,
       });
     })
   );
@@ -132,7 +135,11 @@ export const withWatchedPower = (report: ProbeReport, status: SpindownStatus, co
     disks: report.disks.map((disk) => {
       const entry = watched.get(disk.name);
       if (!entry) return disk;
-      return { ...disk, status: entry.spunDownAt || entry.assumedAsleepAt ? "Standby" : "Active" };
+      return {
+        ...disk,
+        status: entry.spunDownAt || entry.assumedAsleepAt ? "Standby" : "Active",
+        io: entry.io ?? false,
+      };
     }),
   };
 };
@@ -161,6 +168,12 @@ export const powerDisplayChanges = (
     if (before.assumedAsleepAt && !disk.assumedAsleepAt) return [`⚡ ${name} shown awake: I/O seen`];
     return [];
   });
+
+/**
+ * A disk whose activity flag switched between two checks (I/O started or stopped), for the display
+ */
+export const ioChanged = (previous: Map<string, WatchedDisk>, next: Map<string, WatchedDisk>): boolean =>
+  [...next.entries()].some(([key, disk]) => (previous.get(key)?.io ?? false) !== (disk.io ?? false));
 
 /**
  * Disks spun up or down by hand: down shows them asleep at once, up awake (the read that spins a
@@ -206,7 +219,8 @@ export const withWatchedSmart = (disks: SmartDiskInfo[], status: SpindownStatus,
 };
 
 /**
- * `onPowerChange`: a disk is shown asleep or awake now where it was not before (the display only)
+ * `onPowerChange`: a disk is shown asleep or awake now where it was not before, or its I/O started or
+ * stopped (the display only)
  */
 export const createSpindownMonitor = (isBusy: () => boolean, deviceNodes?: DeviceNodes, onPowerChange?: () => void) => {
   let watched = new Map<string, WatchedDisk>();
@@ -308,7 +322,7 @@ export const createSpindownMonitor = (isBusy: () => boolean, deviceNodes?: Devic
       if (powerDisplay.enabled) {
         const changes = powerDisplayChanges(watched, result.disks);
         changes.forEach((line) => console.log(line));
-        if (changes.length > 0) onPowerChange?.();
+        if (changes.length > 0 || ioChanged(watched, result.disks)) onPowerChange?.();
       }
       watched = result.disks;
       error = undefined;

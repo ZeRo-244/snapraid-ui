@@ -305,6 +305,8 @@
   "disks_parity_too_small": "Too small: parity can grow to {capacity}, but {disk} uses {used}. Sync will fail.",
   "disks_parity_unreachable": "Parity disk not reachable",
   "disks_power_active": "Active",
+  "disks_io_active": "Reads or writes in the last 5 s",
+  "disks_io_none": "No I/O in the last 5 s",
   "disks_power_idle": "Idle",
   "disks_power_standby": "Standby (spun down)",
   "sync_preview_title": "Prepare sync",

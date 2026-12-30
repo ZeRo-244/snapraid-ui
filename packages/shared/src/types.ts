@@ -288,6 +288,7 @@ export interface DiskPowerStatus {
   name: string;
   device: string;
   status: 'Active' | 'Standby' | 'Idle' | 'Unknown';
+  io?: boolean; // Reads or writes in the I/O watch's last interval; only where the watch follows the disk
 }
 
 export interface SmartReport {
@@ -693,6 +694,7 @@ export interface SpindownDisk {
   lastActivity: string;          // ISO, last change of its read and write counters seen
   spunDownAt?: string;           // ISO, set while it sleeps after being spun down here
   assumedAsleepAt?: string;      // ISO, since when the power display shows it asleep (nothing was sent)
+  io?: boolean;                  // Its counters moved since the check before, i.e. reads or writes just now
 }
 
 export interface SpindownStatus {
