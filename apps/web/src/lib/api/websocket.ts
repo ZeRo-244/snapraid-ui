@@ -24,6 +24,8 @@ const wsState = {
     onProgress?: (progress: JobProgress, processId: string) => void
     // A disk is shown asleep or awake now (snapraid-daemon with the power display on)
     onPower?: () => void
+    // Fresh SMART values of disks in use, read outside a job (snapraid-daemon)
+    onSmart?: () => void
     // Connected, also again after a drop: what was pushed meanwhile is missed
     onOpen?: () => void
   },
@@ -105,6 +107,9 @@ export const connectWebSocket = (handlers?: typeof wsState.handlers): void => {
         break
       case 'power':
         wsState.handlers.onPower?.()
+        break
+      case 'smart':
+        wsState.handlers.onSmart?.()
         break
     }
   }

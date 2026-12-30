@@ -3,6 +3,7 @@ import { resolveFromBase } from "../config/config.ts";
 import { parseSnapRaidConfig } from "../config/config-parser.ts";
 import { getDataDiskUsage, getParityUsage } from "../disks/parity-usage.ts";
 import { withSmartBaseline } from "../smart/smart-baseline.ts";
+import { readLiveSmart, withLiveSmart } from "../smart/smart-live.ts";
 import { getSmartHistory, recordSmartHistory } from "../smart/smart-history.ts";
 import { EngineCommandError, EngineUnsupportedError, getEngine } from "../engine/engine.ts";
 import type { PowerAction } from "../disks/disk-power.ts";
@@ -12,6 +13,22 @@ import { currentSpindownMonitor } from "./maintenance.ts";
 import { msg } from "@shared/i18n.ts";
 
 const hardware = new Hono();
+
+/**
+ * The engine's SMART reading as the pages show it: newer live readings of disks in use, power from
+ * the I/O watch, the error count baseline applied, and remembered in the history
+ */
+export const readSmartReport = async (configPath: string) => {
+  const reading = await getEngine().readSmart(configPath);
+  // Newer readings of disks in use from the host's smart-live service, when it is set up
+  const fresh = withLiveSmart(reading.disks, await readLiveSmart());
+  // With the power display on, the I/O watch knows whether a disk sleeps, like for /probe
+  const monitor = currentSpindownMonitor();
+  const watched = monitor ? withWatchedSmart(fresh, await monitor.status(), configPath) : fresh;
+  const disks = await withSmartBaseline(configPath, watched);
+  await recordSmartHistory(configPath, disks);
+  return { reading, disks };
+};
 
 // GET /api/snapraid/smart - Get SMART report for all disks
 hardware.get("/smart", async (c) => {
@@ -24,12 +41,7 @@ hardware.get("/smart", async (c) => {
   const configPath = resolveFromBase(relativePath);
 
   try {
-    const reading = await getEngine().readSmart(configPath);
-    // With the power display on, the I/O watch knows whether a disk sleeps, like for /probe
-    const monitor = currentSpindownMonitor();
-    const watched = monitor ? withWatchedSmart(reading.disks, await monitor.status(), configPath) : reading.disks;
-    const disks = await withSmartBaseline(configPath, watched);
-    await recordSmartHistory(configPath, disks);
+    const { reading, disks } = await readSmartReport(configPath);
 
     // SnapRAID exits with an error when a disk is FAIL or PREFAIL, the report is complete though
     if (reading.exitCode !== 0 && disks.length === 0) {

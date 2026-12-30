@@ -169,6 +169,8 @@ export const JobProvider = ({ children }: { children: ReactNode }) => {
     connectWebSocket({
       onPower: readPowerAgain,
       onOpen: readPowerAgain,
+      // The dashboard and the SMART page show the new values (it reads the engine's, runs nothing)
+      onSmart: () => queryClient.invalidateQueries({ queryKey: ['smart'] }),
       onProgress: (progress) =>
         setState((prev) => ({ ...prev, isRunning: true, progress })),
       onOutput: (chunk, command) => {

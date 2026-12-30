@@ -68,12 +68,31 @@ const loadState = async (): Promise<SmartHistoryState> => {
   }
 };
 
+// The read time alone is written again only after this long: it decides between entries of one name
+const UPDATED_AT_WRITE_MS = 60 * 60_000;
+
+/**
+ * Whether `next` has to be written: a point or entry changed, or a read time is an hour newer.
+ * SMART is read every 30 s while a disk is in use, and mostly nothing changes.
+ */
+export const smartHistoryChanged = (previous: SmartHistoryState, next: SmartHistoryState): boolean =>
+  Object.entries(next).some(([key, entry]) => {
+    const before = previous[key];
+    if (!before || before.name !== entry.name || before.configPath !== entry.configPath) return true;
+    if (JSON.stringify(before.points) !== JSON.stringify(entry.points)) return true;
+    if (entry.updatedAt === before.updatedAt) return false;
+    if (!before.updatedAt || !entry.updatedAt) return true;
+    return Date.parse(entry.updatedAt) - Date.parse(before.updatedAt) >= UPDATED_AT_WRITE_MS;
+  });
+
 /**
  * Remember the values of a SMART read, never fails the read itself
  */
 export const recordSmartHistory = async (configPath: string, disks: SmartDiskInfo[]): Promise<void> => {
   try {
-    const state = addSmartPoints(configPath, disks, await loadState());
+    const previous = await loadState();
+    const state = addSmartPoints(configPath, disks, previous);
+    if (!smartHistoryChanged(previous, state)) return;
     await writeTextFileAtomic(resolveFromBase(STATE_FILE), JSON.stringify(state));
   } catch (error) {
     console.error("Failed to record the SMART history:", error);

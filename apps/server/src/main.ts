@@ -33,6 +33,8 @@ import { homeAssistantRoutes, setHomeAssistant } from "./routes/home-assistant.t
 import { createHomeAssistant } from "./integrations/home-assistant-service.ts";
 import { startExternalJob } from "./routes/snapraid.ts";
 import { createSpindownMonitor } from "./disks/spindown.ts";
+import { liveSmartStamp, SMART_LIVE_DIR } from "./smart/smart-live.ts";
+import { readSmartReport } from "./routes/hardware.ts";
 import { resumeLeftoverContainers } from "./system/container-pause.ts";
 import { resolveFromBase } from "./config/config.ts";
 import { withRestoredOwnership } from "./snapraid/restore-ownership.ts";
@@ -274,6 +276,34 @@ const main = async (): Promise<void> => {
   );
   setSpindownMonitor(spindown);
   spindown.start();
+
+  // New readings from the host's smart-live service (disks in use, every 30 s, also during jobs): the
+  // history and the MCP overview follow also with no page open, the pages reload SMART
+  if (SMART_LIVE_DIR) {
+    let stamp = await liveSmartStamp();
+    let checking = false;
+    setInterval(async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const next = await liveSmartStamp();
+        if (next === stamp) return;
+        stamp = next;
+        // With the CLI a SMART read runs `snapraid smart` on every disk: no reread for a single one
+        if (engine.kind !== "daemon") return;
+        const config = await loadAppConfig();
+        for (const entry of config.snapraidConfigs.filter((item) => item.enabled)) {
+          await readSmartReport(resolveFromBase(entry.path)).catch((error) =>
+            console.error("SMART read after a live reading failed:", error)
+          );
+        }
+        broadcast({ type: "smart", timestamp: new Date().toISOString() });
+      } finally {
+        checking = false;
+      }
+    }, 5_000);
+    console.log(`🌡️ SMART readings of disks in use from ${SMART_LIVE_DIR}`);
+  }
 
   // Perform initial log rotation
   await rotateLogs();

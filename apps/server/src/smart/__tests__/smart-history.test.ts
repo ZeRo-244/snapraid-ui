@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SmartDiskInfo } from "@shared/types.ts";
-import { addSmartPoints, historyByName } from "../smart-history.ts";
+import { addSmartPoints, historyByName, smartHistoryChanged } from "../smart-history.ts";
 
 const disk = (temperature: number, crc: string): SmartDiskInfo => ({
   name: "d1",
@@ -47,4 +47,18 @@ test("historyByName - of several serials with one name, the one read last wins",
 
   // Other configs are left out
   expect(historyByName(drive, "/other.conf")).toEqual({});
+});
+
+test("smartHistoryChanged - same values again are not written, a new value or an hour later read time is", () => {
+  const first = addSmartPoints("/c", [disk(40, "0")], {}, new Date("2026-12-30T10:00:00Z"));
+  expect(smartHistoryChanged({}, first)).toEqual(true);
+
+  // 30 s later, same values: only the read time moved
+  const same = addSmartPoints("/c", [disk(40, "0")], first, new Date("2026-12-30T10:00:30Z"));
+  expect(smartHistoryChanged(first, same)).toEqual(false);
+
+  expect(smartHistoryChanged(first, addSmartPoints("/c", [disk(41, "0")], first, new Date("2026-12-30T10:00:30Z"))))
+    .toEqual(true);
+  expect(smartHistoryChanged(first, addSmartPoints("/c", [disk(40, "0")], first, new Date("2026-12-30T11:00:00Z"))))
+    .toEqual(true);
 });
