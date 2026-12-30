@@ -47,8 +47,9 @@ const ARRAY: DaemonArray = {
     { change: "relocated", disk: "d2", path: "movies/a.mkv" },
   ],
   scrub_history: {
-    x_axis_low: 42, // the oldest record (snapraid-daemon rest.c: dayoldest)
-    x_axis_high: 0, // the most recent time (daynewest)
+    // The axis runs from the oldest block to the newest, its values are days ago
+    x_axis_low: 42,
+    x_axis_high: 0,
     x_axis_median: 7,
     points: [{ ago: 0, scrubbed: 0, new: 75 }, { ago: 0, scrubbed: 0, new: 0 }],
   },
