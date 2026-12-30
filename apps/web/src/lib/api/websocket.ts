@@ -22,6 +22,10 @@ const wsState = {
     onStatus?: (status: SnapRaidStatus) => void
     // Progress of sync, scrub, check and fix, read from their log
     onProgress?: (progress: JobProgress, processId: string) => void
+    // A disk is shown asleep or awake now (snapraid-daemon with the power display on)
+    onPower?: () => void
+    // Connected, also again after a drop: what was pushed meanwhile is missed
+    onOpen?: () => void
   },
 }
 
@@ -60,6 +64,7 @@ export const connectWebSocket = (handlers?: typeof wsState.handlers): void => {
 
   wsState.ws.onopen = () => {
     console.log('WebSocket connected')
+    wsState.handlers.onOpen?.()
   }
 
   wsState.ws.onmessage = (event) => {
@@ -97,6 +102,9 @@ export const connectWebSocket = (handlers?: typeof wsState.handlers): void => {
         break
       case 'status':
         wsState.handlers.onStatus?.(message.status)
+        break
+      case 'power':
+        wsState.handlers.onPower?.()
         break
     }
   }

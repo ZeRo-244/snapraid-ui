@@ -148,6 +148,7 @@ export interface DaemonDevice {
     prefail_logged?: boolean;
     error_logged?: boolean;
     selftest_error_logged?: boolean;
+    measured_at?: string; // Last SMART reading, local time without offset (the daemon's clock)
   };
 }
 
@@ -194,6 +195,13 @@ const SMART_ATTRIBUTE_IDS: Record<string, number> = {
   UDMA_CRC_Error_Count: 199,
 };
 
+// The daemon writes local time without an offset; the container runs in the host's time zone (TZ)
+export const measuredTime = (value: string | undefined): string | undefined => {
+  if (!value) return undefined;
+  const time = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : value.replace(" ", "T"));
+  return Number.isNaN(time.getTime()) ? undefined : time.toISOString();
+};
+
 const smartStatus = (device: DaemonDevice): SmartDiskInfo["status"] => {
   const smart = device.smart;
   if (!smart) return "UNKNOWN";
@@ -224,11 +232,14 @@ const disksOf = (disks: DaemonDisks): DaemonDisk[] => [...(disks.data_disks ?? [
 export const toSmartDisks = (disks: DaemonDisks): SmartDiskInfo[] =>
   disksOf(disks).flatMap((disk) =>
     (disk.devices ?? []).map((device): SmartDiskInfo => {
+      // The daemon keeps the values of its last reading, also while a disk sleeps (and its power
+      // state is only as fresh as its last probe): the status stays that reading's
       const standby = device.power === "standby";
+      const measuredAt = measuredTime(device.smart?.measured_at);
       return {
         name: disk.name,
         device: device.node ?? "",
-        status: standby ? "UNKNOWN" : smartStatus(device),
+        status: smartStatus(device),
         temperature: device.smart?.temperature_celsius,
         powerOnHours: device.smart?.power_on_hours,
         failureProbability: percent(device.failure_probability),
@@ -242,6 +253,7 @@ export const toSmartDisks = (disks: DaemonDisks): SmartDiskInfo[] =>
         errorMedium: device.error_medium,
         errorProtocol: device.error_protocol,
         ...(standby ? { standby: true } : {}),
+        ...(measuredAt ? { measuredAt } : {}),
         // Left out like SnapRAID leaves out those its own smartignore names
         attributes: (device.smart?.attributes ?? []).filter((attribute) => !attribute.ignored).map(toAttribute),
       };

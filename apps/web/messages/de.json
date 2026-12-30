@@ -139,6 +139,8 @@
   "output_console_no_output": "Noch keine Ausgabe. Starte einen Befehl, um Ergebnisse zu sehen.",
   "smart_monitor_refresh": "SMART-Daten aktualisieren",
   "smart_monitor_last_updated": "Zuletzt aktualisiert",
+  "smart_monitor_last_measured": "Zuletzt gemessen",
+  "smart_measured": "Gemessen {time}",
   "smart_monitor_critical_message": "Diese Platten zeigen Ausfallzeichen und sollten bald ersetzt werden:",
   "smart_monitor_warning_message": "Diese Platten solltest du im Auge behalten:",
   "smart_monitor_temperature": "Temperatur",

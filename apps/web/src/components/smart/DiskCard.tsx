@@ -2,7 +2,7 @@ import { CRITICAL_CELSIUS, type SmartAssessment } from '@shared/smart-health'
 import type { DiskSelfTest, SmartDiskInfo } from '@shared/types'
 import { Activity } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { cn } from '../../lib/utils'
+import { cn, formatRelativeTime } from '../../lib/utils'
 import * as m from '../../paraglide/messages'
 import { getLocale } from '../../paraglide/runtime'
 import { Card } from '../ui/card'
@@ -115,6 +115,16 @@ export const DiskCard = ({
               .filter(Boolean)
               .join(' · ')}
           </p>
+          {disk.measuredAt && (
+            <p
+              className="mt-0.5 truncate text-xs text-muted-foreground"
+              title={new Date(disk.measuredAt).toLocaleString(getLocale())}
+            >
+              {m.smart_measured({
+                time: formatRelativeTime(disk.measuredAt, getLocale()),
+              })}
+            </p>
+          )}
         </div>
         <StatusBadge disk={disk} level={assessment.level} />
       </div>

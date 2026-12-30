@@ -267,6 +267,10 @@ const main = async (): Promise<void> => {
       engine.kind === "daemon"
         ? (await engine.readPowerStates(configPath)).disks.map((disk) => ({ diskName: disk.name, device: disk.device }))
         : [],
+    // The pages read the power states again at once; in CLI mode that would run `snapraid probe`
+    () => {
+      if (engine.kind === "daemon") broadcast({ type: "power", timestamp: new Date().toISOString() });
+    },
   );
   setSpindownMonitor(spindown);
   spindown.start();

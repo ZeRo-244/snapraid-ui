@@ -163,7 +163,12 @@ export const JobProvider = ({ children }: { children: ReactNode }) => {
   }
 
   useEffect(() => {
+    // The dashboard and the SMART page read the power states again at once
+    const readPowerAgain = () =>
+      queryClient.invalidateQueries({ queryKey: ['probe'] })
     connectWebSocket({
+      onPower: readPowerAgain,
+      onOpen: readPowerAgain,
       onProgress: (progress) =>
         setState((prev) => ({ ...prev, isRunning: true, progress })),
       onOutput: (chunk, command) => {
@@ -209,7 +214,7 @@ export const JobProvider = ({ children }: { children: ReactNode }) => {
           processId,
         ),
     })
-  }, [tracker])
+  }, [tracker, queryClient])
 
   // Pick up a job that was started elsewhere (other tab, schedule) or before a reload,
   // and notice one that ended while the WebSocket was not connected

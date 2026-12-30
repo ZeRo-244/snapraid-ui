@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { DeviceInfo, ProbeReport, SpindownDisk, SpindownStatus } from "@shared/types.ts";
+import type { DeviceInfo, ProbeReport, SmartDiskInfo, SpindownDisk, SpindownStatus } from "@shared/types.ts";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import {
   updateWatchedDisks,
   type WatchedDisk,
   withWatchedPower,
+  withWatchedSmart,
 } from "../spindown.ts";
 
 const stats = (sda1: string, sdb: string) =>
@@ -208,4 +209,21 @@ test("powerDisplayChanges - a log line when the display shows a disk asleep or a
 
   const quiet = check(same, "10/20", "31/40", 6);
   expect(powerDisplayChanges(same, quiet)).toEqual([`💤 parity (/dev/sdb) shown asleep: no I/O since ${time(1)}`]);
+});
+
+test("withWatchedSmart - a disk the watch shows awake is no longer in standby, an asleep one is", () => {
+  const disks: SmartDiskInfo[] = [
+    // The daemon's power state is as old as its last probe
+    { name: "d1", device: "/dev/sda", status: "OK", temperature: 47, standby: true },
+    { name: "parity", device: "/dev/sdb", status: "OK", temperature: 50 },
+    { name: "d2", device: "/dev/sdc", status: "OK", standby: true },
+  ];
+  const watched: SpindownDisk[] = [
+    { configPath: "/c.conf", disk: "d1", device: "/dev/sda", lastActivity: "" },
+    { configPath: "/c.conf", disk: "parity", device: "/dev/sdb", lastActivity: "", assumedAsleepAt: at(5).toISOString() },
+  ];
+  expect(withWatchedSmart(disks, status(true, watched), "/c.conf").map((disk) => [disk.name, disk.standby ?? false, disk.temperature]))
+    .toEqual([["d1", false, 47], ["parity", true, 50], ["d2", true, undefined]]);
+  // Power display off: the engine's states stand
+  expect(withWatchedSmart(disks, status(false, watched), "/c.conf")).toBe(disks);
 });

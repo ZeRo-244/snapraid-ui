@@ -15,6 +15,7 @@ import {
 import { useControlSelfTests, useSelfTests, useSmart } from '../hooks/queries'
 import { useJob } from '../hooks/useJob'
 import { useSelectedConfig } from '../hooks/useSelectedConfig'
+import { lastMeasured } from '../lib/smart-power'
 import { cn, formatRelativeTime } from '../lib/utils'
 import * as m from '../paraglide/messages'
 import { getLocale } from '../paraglide/runtime'
@@ -31,17 +32,25 @@ function SmartPage() {
     isFetching,
     refetch,
   } = useSmart(selectedConfig || undefined)
+  // snapraid-daemon says when it read the values; the report's own time is only when it was fetched
+  const measured = report && lastMeasured(report.disks)
 
   return (
     <PageLayout
       title={m.nav_smart()}
       description={
-        report && (
+        report &&
+        (measured ? (
+          <span title={new Date(measured).toLocaleString(getLocale())}>
+            {m.smart_monitor_last_measured()}:{' '}
+            {formatRelativeTime(measured, getLocale())}
+          </span>
+        ) : (
           <span title={new Date(report.timestamp).toLocaleString(getLocale())}>
             {m.smart_monitor_last_updated()}:{' '}
             {formatRelativeTime(report.timestamp, getLocale())}
           </span>
-        )
+        ))
       }
       actions={
         selectedConfig && (

@@ -12,6 +12,7 @@ import {
   DaemonError,
   diffSucceeded,
   toDiffReport,
+  measuredTime,
   toLastRuns,
   toPowerStates,
   toRunReport,
@@ -474,4 +475,18 @@ test("daemon engine - an adopted job can be aborted", async () => {
   await settle(() => engine.lastJob() !== null);
   expect(engine.lastJob()).toMatchObject({ command: "scrub", aborted: true });
   expect(daemon.requests.includes("POST /v1/stop")).toBeTruthy();
+});
+
+test("daemon mapping - a sleeping disk keeps its last reading's status and when it was measured", () => {
+  const [disk] = toSmartDisks({
+    data_disks: [{
+      name: "d1",
+      devices: [{ ...DEVICE, power: "standby", smart: { ...DEVICE.smart, error_logged: true, measured_at: "2026-12-30T14:25:39" } }],
+    }],
+  });
+  expect([disk.standby, disk.status]).toEqual([true, "LOGERR"]);
+  // Local time without an offset, as the daemon writes it
+  expect(disk.measuredAt).toEqual(new Date(2026, 11, 30, 14, 25, 39).toISOString());
+  expect(measuredTime("2026-12-30T13:25:39Z")).toEqual("2026-12-30T13:25:39.000Z");
+  expect([measuredTime(undefined), measuredTime("not a time")]).toEqual([undefined, undefined]);
 });

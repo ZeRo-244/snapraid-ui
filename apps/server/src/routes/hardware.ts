@@ -7,7 +7,7 @@ import { getSmartHistory, recordSmartHistory } from "../smart/smart-history.ts";
 import { EngineCommandError, EngineUnsupportedError, getEngine } from "../engine/engine.ts";
 import type { PowerAction } from "../disks/disk-power.ts";
 import { controlSelfTests, readSelfTests } from "../smart/smart-selftest.ts";
-import { withWatchedPower } from "../disks/spindown.ts";
+import { withWatchedPower, withWatchedSmart } from "../disks/spindown.ts";
 import { currentSpindownMonitor } from "./maintenance.ts";
 import { msg } from "@shared/i18n.ts";
 
@@ -25,7 +25,10 @@ hardware.get("/smart", async (c) => {
 
   try {
     const reading = await getEngine().readSmart(configPath);
-    const disks = await withSmartBaseline(configPath, reading.disks);
+    // With the power display on, the I/O watch knows whether a disk sleeps, like for /probe
+    const monitor = currentSpindownMonitor();
+    const watched = monitor ? withWatchedSmart(reading.disks, await monitor.status(), configPath) : reading.disks;
+    const disks = await withSmartBaseline(configPath, watched);
     await recordSmartHistory(configPath, disks);
 
     // SnapRAID exits with an error when a disk is FAIL or PREFAIL, the report is complete though

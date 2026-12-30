@@ -4,7 +4,7 @@
 // they would otherwise keep it awake forever.
 // The same watch also serves the power display: with another tool spinning the disks down
 // (hd-idle on the host), a disk idle for long enough is shown as asleep, nothing is sent to it.
-import type { DeviceInfo, ProbeReport, SpindownDisk, SpindownStatus } from "@shared/types.ts";
+import type { DeviceInfo, ProbeReport, SmartDiskInfo, SpindownDisk, SpindownStatus } from "@shared/types.ts";
 import { loadAppConfig } from "../config/config-parser.ts";
 import { resolveFromBase } from "../config/config.ts";
 import { executeSnapraidCommand } from "../executors/command-executor.ts";
@@ -14,8 +14,8 @@ import { DEMO_MODE, demoDevices, demoDiskstats } from "../system/demo.ts";
 import { selfTestRunning } from "../smart/smart-selftest.ts";
 import { readdir, readFile } from "node:fs/promises";
 
-// hd-idle checks every tenth of its idle time, 30 s for its usual 5 minutes
-const TICK_MS = 30_000;
+// Reading the kernel's counters costs nothing and wakes no disk: often, so the display follows within seconds
+const TICK_MS = 5_000;
 // Disks rarely move between devices; read the mapping again now and then and after a failed spindown
 const DEVICES_MAX_AGE_MS = 30 * 60_000;
 const DISKSTATS = "/proc/diskstats";
@@ -188,7 +188,27 @@ export const notePowerChange = (
 /**
  * Watches the disks of the enabled configs and spins them down once idle
  */
-export const createSpindownMonitor = (isBusy: () => boolean, deviceNodes?: DeviceNodes) => {
+/**
+ * The SMART report with what the watch knows, like withWatchedPower: a disk the watch shows awake is
+ * not in standby, whatever the engine's power state says
+ */
+export const withWatchedSmart = (disks: SmartDiskInfo[], status: SpindownStatus, configPath: string): SmartDiskInfo[] => {
+  if (!status.powerDisplay.enabled) return disks;
+  const watched = new Map(
+    status.disks.filter((disk) => disk.configPath === configPath).map((disk) => [disk.disk, disk]),
+  );
+  return disks.map((disk) => {
+    const entry = watched.get(disk.name);
+    if (!entry) return disk;
+    const { standby: _, ...rest } = disk;
+    return entry.spunDownAt || entry.assumedAsleepAt ? { ...rest, standby: true } : rest;
+  });
+};
+
+/**
+ * `onPowerChange`: a disk is shown asleep or awake now where it was not before (the display only)
+ */
+export const createSpindownMonitor = (isBusy: () => boolean, deviceNodes?: DeviceNodes, onPowerChange?: () => void) => {
   let watched = new Map<string, WatchedDisk>();
   let devices: { readAt: number; list: Array<{ configPath: string; devices: DeviceInfo[] }> } | null = null;
   let error: string | undefined;
@@ -285,7 +305,11 @@ export const createSpindownMonitor = (isBusy: () => boolean, deviceNodes?: Devic
         spindown.idleMinutes * 60_000,
         powerDisplay.enabled ? powerDisplay.idleSeconds * 1000 : undefined,
       );
-      if (powerDisplay.enabled) powerDisplayChanges(watched, result.disks).forEach((line) => console.log(line));
+      if (powerDisplay.enabled) {
+        const changes = powerDisplayChanges(watched, result.disks);
+        changes.forEach((line) => console.log(line));
+        if (changes.length > 0) onPowerChange?.();
+      }
       watched = result.disks;
       error = undefined;
       if (!spindown.enabled) return;
@@ -320,6 +344,7 @@ export const createSpindownMonitor = (isBusy: () => boolean, deviceNodes?: Devic
       notePowerChange(watched, configPath, action, disks, new Date());
       const names = disks.length > 0 ? disks.join(", ") : "all disks";
       console.log(action === "down" ? `💤 ${names} spun down by hand` : `⚡ ${names} spun up by hand`);
+      onPowerChange?.();
     },
     status: async (): Promise<SpindownStatus> => {
       const { spindown, powerDisplay } = await loadMaintenanceSettings();

@@ -139,6 +139,8 @@
   "output_console_no_output": "Ancora nessun output. Esegui un comando per vedere i risultati.",
   "smart_monitor_refresh": "Aggiorna dati SMART",
   "smart_monitor_last_updated": "Ultimo aggiornamento",
+  "smart_monitor_last_measured": "Ultima misura",
+  "smart_measured": "Misurato {time}",
   "smart_monitor_critical_message": "Sostituisci presto questi dischi, mostrano segni di guasto:",
   "smart_monitor_warning_message": "Tieni d'occhio questi dischi:",
   "smart_monitor_temperature": "Temperatura",

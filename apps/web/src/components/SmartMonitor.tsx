@@ -13,11 +13,14 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import {
+  useEngineSettings,
   useNotificationSettings,
+  useProbe,
   useSelfTests,
   useSmart,
   useSmartHistory,
 } from '../hooks/queries'
+import { withPowerStates } from '../lib/smart-power'
 import * as m from '../paraglide/messages'
 import { DiskCard } from './smart/DiskCard'
 import { DiskDetails } from './smart/DiskDetails'
@@ -36,6 +39,9 @@ interface SmartMonitorProps {
   configPath: string
 }
 
+// Fallback for a missed push; in daemon mode a read runs nothing on the disks
+const POWER_FOLLOW_MS = 30_000
+
 export const SmartMonitor = ({ configPath }: SmartMonitorProps) => {
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const {
@@ -50,13 +56,22 @@ export const SmartMonitor = ({ configPath }: SmartMonitorProps) => {
   )
   const selfTests = useSelfTests(configPath || undefined)
 
+  // In daemon mode the power states follow the disks between SMART reads (the I/O watch, pushed
+  // on every change); in CLI mode a read would run `snapraid probe`, the report's states stand there
+  const daemonMode = useEngineSettings().data?.mode === 'daemon'
+  const { data: power } = useProbe(configPath || undefined, {
+    enabled: daemonMode && !!configPath,
+    refetchInterval: daemonMode ? POWER_FOLLOW_MS : false,
+    retry: false,
+  })
+
   // Same threshold as the SMART notifications, so the page and the messages agree
   const { data: notificationSettings } = useNotificationSettings()
   const threshold =
     notificationSettings?.smartFailureThreshold ??
     DEFAULT_SMART_FAILURE_THRESHOLD
 
-  const assessed = (report?.disks ?? []).map((disk) => ({
+  const assessed = withPowerStates(report?.disks ?? [], daemonMode ? power : undefined).map((disk) => ({
     disk,
     assessment: assessSmart(disk, threshold),
   }))
