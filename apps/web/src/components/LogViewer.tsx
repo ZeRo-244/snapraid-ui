@@ -19,6 +19,8 @@ import { useLogContent, useLogs } from '../hooks/queries'
 import { useJob } from '../hooks/useJob'
 import { getCommandLabel } from '../lib/commands'
 import {
+  type LogFileChange,
+  type LogFileChangeKind,
   type LogMessage,
   type LogMessageLevel,
   type ParsedLog,
@@ -51,6 +53,8 @@ const LIVE_REFRESH_MS = 3000
 
 // How many files with block errors are listed before the rest is summed up
 const ERROR_FILE_LIMIT = 8
+// A first sync can list every file of the array: the rest on request
+const CHANGED_FILE_LIMIT = 50
 
 type Tab = 'overview' | 'raw'
 
@@ -265,6 +269,64 @@ const BlockErrors = ({ errors }: { errors: ParsedLog['blockErrors'] }) => {
   )
 }
 
+const CHANGE_LABELS: Record<LogFileChangeKind, () => string> = {
+  added: m.log_stat_added,
+  removed: m.log_stat_removed,
+  updated: m.log_stat_updated,
+  moved: m.log_stat_moved,
+  copied: m.log_stat_copied,
+  restored: m.log_stat_restored,
+}
+
+const CHANGE_ORDER: LogFileChangeKind[] = ['added', 'updated', 'moved', 'copied', 'restored', 'removed']
+
+const ChangedFiles = ({ files }: { files: LogFileChange[] }) => {
+  const [showAll, setShowAll] = useState(false)
+  const sorted = useMemo(
+    () =>
+      CHANGE_ORDER.flatMap((kind) => files.filter((file) => file.kind === kind)),
+    [files],
+  )
+  const shown = showAll ? sorted : sorted.slice(0, CHANGED_FILE_LIMIT)
+  const rest = sorted.length - shown.length
+
+  return (
+    <ul className="divide-y overflow-hidden rounded-lg border">
+      {shown.map((file, index) => (
+        <li
+          key={`${index}:${file.disk}:${file.path}`}
+          className="flex items-start gap-3 px-3 py-2"
+        >
+          <Badge
+            variant={file.kind === 'removed' ? 'destructive' : 'secondary'}
+            className="w-24 shrink-0 justify-center"
+          >
+            {CHANGE_LABELS[file.kind]()}
+          </Badge>
+          <p className="min-w-0 flex-1 font-mono text-sm break-all">
+            <span className="text-muted-foreground">{file.disk}/</span>
+            {file.path}
+            {file.to !== undefined && (
+              <>
+                <span className="text-muted-foreground"> → </span>
+                {file.to}
+              </>
+            )}
+          </p>
+        </li>
+      ))}
+      {rest > 0 && (
+        <li className="flex items-center justify-between gap-3 px-3 py-2 text-xs text-muted-foreground">
+          {m.log_more_files({ count: rest })}
+          <Button variant="ghost" size="sm" onClick={() => setShowAll(true)}>
+            {m.log_files_show_all({ count: sorted.length })}
+          </Button>
+        </li>
+      )}
+    </ul>
+  )
+}
+
 const Overview = ({
   parsed,
   state,
@@ -340,6 +402,12 @@ const Overview = ({
         </Section>
       )}
 
+      {parsed.files.length > 0 && (
+        <Section title={m.log_section_files()} count={parsed.files.length}>
+          <ChangedFiles files={parsed.files} />
+        </Section>
+      )}
+
       {parsed.messages.length > 0 && (
         <Section
           title={m.log_section_messages()}
@@ -366,7 +434,10 @@ const Overview = ({
         </Section>
       )}
 
-      {!hasProblems && !parsed.report && stats.length === 0 && (
+      {!hasProblems &&
+        !parsed.report &&
+        stats.length === 0 &&
+        parsed.files.length === 0 && (
         <p className="text-sm text-muted-foreground">
           {m.log_nothing_reported()}
         </p>

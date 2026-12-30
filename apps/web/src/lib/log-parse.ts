@@ -17,6 +17,16 @@ export interface LogBlockError {
   text: string
 }
 
+// A file sync or diff found changed (scan:<kind>:... tags); `to` is the new path of a move or copy
+export type LogFileChangeKind = 'added' | 'removed' | 'updated' | 'moved' | 'copied' | 'restored'
+
+export interface LogFileChange {
+  kind: LogFileChangeKind
+  disk: string
+  path: string
+  to?: string
+}
+
 export interface ParsedLog {
   version?: string
   startedAt?: string // ISO string
@@ -28,6 +38,7 @@ export interface ParsedLog {
   report: string
   messages: LogMessage[]
   blockErrors: LogBlockError[]
+  files: LogFileChange[]
   summary: Map<string, string>
   lineCount: number
 }
@@ -74,6 +85,33 @@ const messageLevel = (level: string, text: string): LogMessageLevel | null => {
   return level === 'error' ? 'error' : 'fatal'
 }
 
+const SCAN_KINDS: Record<string, LogFileChangeKind> = {
+  add: 'added',
+  remove: 'removed',
+  update: 'updated',
+  restore: 'restored',
+  move: 'moved',
+  copy: 'copied',
+  relocate: 'moved',
+}
+
+/**
+ * scan:<kind>:<disk>:<path>, update with `: <sizes and times>` after the path,
+ * move:<disk>:<old>:<new>, copy|relocate:<source disk>:<source path>:<disk>:<path>.
+ * scan:equal (only with --gui-verbose) is left out.
+ */
+const parseScan = (rest: string): LogFileChange | null => {
+  const [name, disk, path, ...more] = rest.split(':')
+  const kind = SCAN_KINDS[name]
+  if (!kind || !disk || path === undefined) return null
+  if (name === 'move') return { kind, disk, path: unescapeValue(path), to: unescapeValue(more[0] ?? '') }
+  if (name === 'copy' || name === 'relocate') {
+    // the source comes first, the file this run is about is the second one
+    return { kind, disk: more[0] ?? disk, path: unescapeValue(path), to: unescapeValue(more[1] ?? '') }
+  }
+  return { kind, disk, path: unescapeValue(path) }
+}
+
 export const parseLog = (content: string): ParsedLog => {
   const lines = content.split('\n')
   const result: ParsedLog = {
@@ -82,6 +120,7 @@ export const parseLog = (content: string): ParsedLog => {
     report: '',
     messages: [],
     blockErrors: [],
+    files: [],
     summary: new Map(),
     lineCount: lines.length,
   }
@@ -131,6 +170,11 @@ export const parseLog = (content: string): ParsedLog => {
             text: text.join(':').trim(),
           })
         }
+        break
+      }
+      case 'scan': {
+        const change = parseScan(rest)
+        if (change) result.files.push(change)
         break
       }
       case 'msg': {

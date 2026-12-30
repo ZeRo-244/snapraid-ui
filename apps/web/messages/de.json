@@ -747,6 +747,8 @@
   "log_nothing_reported": "SnapRAID hat zu diesem Lauf nichts gemeldet.",
   "log_jump_to_line": "Im Roh-Log zeigen",
   "log_more_files": "… und {count} weitere Dateien",
+  "log_section_files": "Geänderte Dateien",
+  "log_files_show_all": "Alle {count} zeigen",
   "log_stat_added": "Hinzugefügt",
   "log_stat_removed": "Entfernt",
   "log_stat_updated": "Geändert",

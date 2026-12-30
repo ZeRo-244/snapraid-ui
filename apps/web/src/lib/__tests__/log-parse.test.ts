@@ -74,3 +74,26 @@ describe('classifyLogLine', () => {
     expect(classifyLogLine('blocksize:65536')).toBe('default')
   })
 })
+
+describe('parseLog changed files', () => {
+  it('lists the scan lines of a sync, with colons in names and moves and copies', () => {
+    const log = parseLog(
+      [
+        'scan:add:d4:immich/backups/db-20261230T020000.sql.gz',
+        'scan:update:d1:a\\db.txt: 10 1700000000 -> 12 1700000100',
+        'scan:remove:d2:old.txt',
+        'scan:move:d3:x/a.mkv:y/a.mkv',
+        'scan:copy:d1:src.iso:d2:dst.iso',
+        'scan:equal:d1:same.txt',
+        'summary:added:1',
+      ].join('\n'),
+    )
+    expect(log.files).toEqual([
+      { kind: 'added', disk: 'd4', path: 'immich/backups/db-20261230T020000.sql.gz' },
+      { kind: 'updated', disk: 'd1', path: 'a:b.txt' },
+      { kind: 'removed', disk: 'd2', path: 'old.txt' },
+      { kind: 'moved', disk: 'd3', path: 'x/a.mkv', to: 'y/a.mkv' },
+      { kind: 'copied', disk: 'd2', path: 'src.iso', to: 'dst.iso' },
+    ])
+  })
+})

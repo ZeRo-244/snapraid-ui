@@ -733,6 +733,8 @@
   "log_nothing_reported": "SnapRAID non ha segnalato nulla per questa esecuzione.",
   "log_jump_to_line": "Mostra nel log grezzo",
   "log_more_files": "… e altri {count} file",
+  "log_section_files": "File modificati",
+  "log_files_show_all": "Mostra tutti i {count}",
   "log_stat_added": "Aggiunti",
   "log_stat_removed": "Rimossi",
   "log_stat_updated": "Aggiornati",
