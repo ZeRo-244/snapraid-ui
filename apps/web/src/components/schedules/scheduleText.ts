@@ -35,6 +35,12 @@ export const getOutcomeLabel = (result: ScheduleOutcome['result']): string => {
   }
 }
 
+// The files on the allow list a skipped run did not count
+const withAllowed = (text: string, outcome: ScheduleOutcome) =>
+  outcome.allowedFiles
+    ? `${text} ${m.schedules_skip_allowed({ count: outcome.allowedFiles })}`
+    : text
+
 export const getOutcomeDetail = (
   outcome: ScheduleOutcome,
 ): string | undefined => {
@@ -42,13 +48,15 @@ export const getOutcomeDetail = (
     case 'job_running':
       return m.schedules_skip_job_running()
     case 'too_many_deleted':
-      return m.schedules_skip_too_many_deleted({
-        count: outcome.deletedFiles ?? 0,
-      })
+      return withAllowed(
+        m.schedules_skip_too_many_deleted({ count: outcome.deletedFiles ?? 0 }),
+        outcome,
+      )
     case 'too_many_updated':
-      return m.schedules_skip_too_many_updated({
-        count: outcome.updatedFiles ?? 0,
-      })
+      return withAllowed(
+        m.schedules_skip_too_many_updated({ count: outcome.updatedFiles ?? 0 }),
+        outcome,
+      )
     case 'skipped_once':
       return m.schedules_skip_once()
     case 'diff_failed':

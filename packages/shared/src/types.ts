@@ -6,6 +6,11 @@ export interface SnapRaidConfig {
   name: string;
   path: string;
   enabled: boolean;
+  // Sync guard allow lists: `<disk>/<path>` patterns (sync-guard.ts) of files that don't count toward
+  // the deleted / changed limits of any guarded sync of this array, e.g. backups a program rotates
+  // itself; they are still synced
+  allowedDeletions?: string[];
+  allowedUpdates?: string[];
 }
 
 export interface AppConfig {
@@ -397,6 +402,7 @@ export interface ScheduleOutcome {
   deletedFiles?: number; // Deleted files diff reported, for too_many_deleted
   updatedFiles?: number; // Updated files diff reported, for too_many_updated
   limit?: number; // The limit that was exceeded, for too_many_deleted and too_many_updated
+  allowedFiles?: number; // Files of that kind on the allow list, not counted, for too_many_deleted/updated
   disks?: string[]; // Missing or empty disks, for disk_missing
   error?: string;
   steps?: ScheduleStepOutcome[]; // Only for schedules that run more than one command

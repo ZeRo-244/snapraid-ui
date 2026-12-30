@@ -20,6 +20,7 @@ import {
   useRunSchedule,
   useSchedules,
   useToggleSchedule,
+  useUpdateConfig,
   useUpdateSchedule,
 } from '../hooks/queries'
 import { useJob } from '../hooks/useJob'
@@ -40,6 +41,7 @@ function SchedulesPage() {
   const deleteSchedule = useDeleteSchedule()
   const toggleSchedule = useToggleSchedule()
   const runSchedule = useRunSchedule()
+  const updateConfig = useUpdateConfig()
   const job = useJob()
 
   // The panel keeps its schedule while it slides out; each opening starts a fresh form
@@ -178,6 +180,16 @@ function SchedulesPage() {
             configs={configs}
             onSubmit={(input) =>
               editing ? handleUpdate(editing.id, input) : handleCreate(input)
+            }
+            // The allow lists belong to the array, they are saved with it
+            onAllowListsChange={(path, lists) =>
+              updateConfig
+                .mutateAsync({
+                  path,
+                  allowedDeletions: lists.deletions,
+                  allowedUpdates: lists.updates,
+                })
+                .catch((error) => toast.error(errorMessage(error)))
             }
             onCancel={closeForm}
           />

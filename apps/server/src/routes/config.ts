@@ -7,6 +7,7 @@ import { BackupError, createBackup, restoreBackup } from "../config/backup.ts";
 import { reloadSchedules } from "./schedules.ts";
 import { stat, writeFile } from "node:fs/promises";
 import { isAlreadyExists } from "../system/fs.ts";
+import { checkAllowList } from "../schedule/allow-lists.ts";
 
 const config = new Hono();
 
@@ -122,7 +123,13 @@ config.post("/create", async (c) => {
 
 // POST /api/config/update - Rename or enable/disable a SnapRAID config
 config.post("/update", async (c) => {
-  const { path, name, enabled } = await c.req.json<{ path?: string; name?: string; enabled?: boolean }>();
+  const { path, name, enabled, allowedDeletions, allowedUpdates } = await c.req.json<{
+    path?: string;
+    name?: string;
+    enabled?: boolean;
+    allowedDeletions?: unknown;
+    allowedUpdates?: unknown;
+  }>();
 
   if (!path) {
     return c.json({ error: "Missing path" }, 400);
@@ -139,6 +146,18 @@ config.post("/update", async (c) => {
 
   if (name !== undefined) target.name = String(name).trim();
   if (enabled !== undefined) target.enabled = Boolean(enabled);
+  try {
+    // Empty lists are left out of config.json
+    const lists = { allowedDeletions, allowedUpdates };
+    for (const key of ["allowedDeletions", "allowedUpdates"] as const) {
+      if (lists[key] === undefined) continue;
+      const patterns = checkAllowList(lists[key]);
+      if (patterns.length > 0) target[key] = patterns;
+      else delete target[key];
+    }
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : String(error) }, 400);
+  }
   await saveAppConfig(appConfig);
 
   return c.json({ success: true, config: appConfig });

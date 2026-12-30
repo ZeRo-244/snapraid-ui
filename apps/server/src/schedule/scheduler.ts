@@ -16,6 +16,8 @@ import { withSmartBaseline } from "../smart/smart-baseline.ts";
 import { recordSmartHistory } from "../smart/smart-history.ts";
 import { heartbeatAfterRun, notifyRun, notifySkipped, notifySmart } from "../notifications/notification-events.ts";
 import { msg } from "@shared/i18n.ts";
+import { matchesGuardPatterns } from "@shared/sync-guard.ts";
+import { type AllowLists, allowListsOf } from "./allow-lists.ts";
 import { blockingIssues } from "../disks/disk-check.ts";
 import { holdContainers } from "../system/container-pause.ts";
 import { rememberStatus } from "../snapraid/status-cache.ts";
@@ -152,21 +154,44 @@ const skipped = (skip: Omit<ScheduleOutcome, "timestamp" | "result">): ScheduleO
 export const checkSyncGuard = async (
   engine: SnapRaidEngine,
   schedule: Pick<Schedule, "command" | "maxDeletedFiles" | "maxUpdatedFiles">,
-  snapraidConfigPath: string
+  snapraidConfigPath: string,
+  // The array's allow lists; read from its config entry when not given
+  allowLists?: AllowLists,
 ): Promise<ScheduleOutcome | null> => {
   const { maxDeletedFiles, maxUpdatedFiles } = schedule;
   if (schedule.command !== "sync" || (maxDeletedFiles == null && maxUpdatedFiles == null)) return null;
 
   try {
+    const lists = allowLists ?? await allowListsOf(snapraidConfigPath);
     const diff = await engine.readDiff(snapraidConfigPath);
     if (diff.failed) {
       return skipped({ skipReason: "diff_failed", error: diff.rawOutput.trim().split("\n").pop() });
     }
-    if (maxDeletedFiles != null && diff.deletedFiles > maxDeletedFiles) {
-      return skipped({ skipReason: "too_many_deleted", deletedFiles: diff.deletedFiles, limit: maxDeletedFiles });
+    // Files on the allow list don't count. Only listed files can be on it: a diff that lists fewer
+    // than it counts (the daemon lists at most 100000) excuses fewer, never more.
+    const allowed = (status: "removed" | "updated", patterns: string[] | undefined) =>
+      patterns?.length
+        ? diff.files.filter((file) => file.status === status && matchesGuardPatterns(patterns, file.disk, file.name)).length
+        : 0;
+    const allowedDeleted = allowed("removed", lists.deletions);
+    const deleted = Math.max(0, diff.deletedFiles - allowedDeleted);
+    if (maxDeletedFiles != null && deleted > maxDeletedFiles) {
+      return skipped({
+        skipReason: "too_many_deleted",
+        deletedFiles: deleted,
+        limit: maxDeletedFiles,
+        ...(allowedDeleted > 0 ? { allowedFiles: allowedDeleted } : {}),
+      });
     }
-    if (maxUpdatedFiles != null && diff.modifiedFiles > maxUpdatedFiles) {
-      return skipped({ skipReason: "too_many_updated", updatedFiles: diff.modifiedFiles, limit: maxUpdatedFiles });
+    const allowedUpdated = allowed("updated", lists.updates);
+    const updated = Math.max(0, diff.modifiedFiles - allowedUpdated);
+    if (maxUpdatedFiles != null && updated > maxUpdatedFiles) {
+      return skipped({
+        skipReason: "too_many_updated",
+        updatedFiles: updated,
+        limit: maxUpdatedFiles,
+        ...(allowedUpdated > 0 ? { allowedFiles: allowedUpdated } : {}),
+      });
     }
     return null;
   } catch (error) {

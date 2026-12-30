@@ -60,7 +60,12 @@ export const removeConfig = async (path: string): Promise<AppConfig> => {
  */
 export const updateConfig = async (
   path: string,
-  changes: { name?: string; enabled?: boolean },
+  changes: {
+    name?: string
+    enabled?: boolean
+    allowedDeletions?: string[]
+    allowedUpdates?: string[]
+  },
 ): Promise<AppConfig> => {
   const response = await apiFetch(`${API_BASE}/config/update`, {
     method: 'POST',

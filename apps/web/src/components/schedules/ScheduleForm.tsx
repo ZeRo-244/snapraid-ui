@@ -1,4 +1,5 @@
-import type { Schedule, SnapRaidCommand } from '@shared/types'
+import { isValidGuardPattern, parseGuardPatterns } from '@shared/sync-guard'
+import type { Schedule, SnapRaidCommand, SnapRaidConfig } from '@shared/types'
 import { RadioGroup } from 'radix-ui'
 import { type ReactNode, useId, useState } from 'react'
 import {
@@ -31,6 +32,7 @@ import {
   SheetTitle,
 } from '../ui/sheet'
 import { Switch } from '../ui/switch'
+import { Textarea } from '../ui/textarea'
 import {
   DEFAULT_SIMPLE_SCHEDULE,
   defaultScheduleName,
@@ -139,16 +141,55 @@ const Section = ({
 
 interface ScheduleFormProps {
   schedule?: Schedule
-  configs: Array<{ name: string; path: string }>
+  configs: SnapRaidConfig[]
   onSubmit: (schedule: ScheduleInput) => void
+  // The sync guard's allow lists of the array were edited (they are saved with the array)
+  onAllowListsChange?: (
+    configPath: string,
+    lists: { deletions: string[]; updates: string[] },
+  ) => void
   onCancel: () => void
 }
+
+// Files that don't count toward one of the guard's limits, one `<disk>/<path>` pattern per line
+const AllowList = ({
+  id,
+  label,
+  value,
+  onChange,
+  invalid,
+}: {
+  id: string
+  label: string
+  value: string
+  onChange: (value: string) => void
+  invalid: string | undefined
+}) => (
+  <div className="flex flex-col gap-2">
+    <Label htmlFor={id}>{label}</Label>
+    <Textarea
+      id={id}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder="d1/folder/backup-*.gz"
+      aria-invalid={invalid !== undefined || undefined}
+      spellCheck={false}
+      className="font-mono text-xs md:text-xs"
+    />
+    {invalid !== undefined && (
+      <p className="text-xs text-destructive">
+        {m.schedules_guard_allowed_invalid({ pattern: invalid })}
+      </p>
+    )}
+  </div>
+)
 
 /** Create or edit a schedule, inside a SheetContent */
 export const ScheduleForm = ({
   schedule,
   configs,
   onSubmit,
+  onAllowListsChange,
   onCancel,
 }: ScheduleFormProps) => {
   const uid = useId()
@@ -194,6 +235,22 @@ export const ScheduleForm = ({
       ? (schedule.maxUpdatedFiles?.toString() ?? '')
       : String(DEFAULT_MAX_UPDATED_FILES),
   )
+  // The array's allow lists, one pattern per line: they belong to the array, not to this schedule
+  const listsOf = (path: string) => {
+    const array = configs.find((c) => c.path === path)
+    return {
+      deletions: (array?.allowedDeletions ?? []).join('\n'),
+      updates: (array?.allowedUpdates ?? []).join('\n'),
+    }
+  }
+  const [allowedDeletions, setAllowedDeletions] = useState(
+    () => listsOf(schedule?.configPath || configs[0]?.path || '').deletions,
+  )
+  const [allowedUpdates, setAllowedUpdates] = useState(
+    () => listsOf(schedule?.configPath || configs[0]?.path || '').updates,
+  )
+  const invalidPattern = (text: string) =>
+    parseGuardPatterns(text).find((pattern) => !isValidGuardPattern(pattern))
   const switchGuard = (on: boolean) => {
     // Turned on without limits, it starts from the suggested ones
     if (on && !maxDeletedFiles.trim() && !maxUpdatedFiles.trim()) {
@@ -209,7 +266,9 @@ export const ScheduleForm = ({
   const isGuardValid =
     isLimit(maxDeletedFiles) &&
     isLimit(maxUpdatedFiles) &&
-    (maxDeletedFiles.trim() !== '' || maxUpdatedFiles.trim() !== '')
+    (maxDeletedFiles.trim() !== '' || maxUpdatedFiles.trim() !== '') &&
+    invalidPattern(allowedDeletions) === undefined &&
+    invalidPattern(allowedUpdates) === undefined
   const limit = (value: string) =>
     guard && value.trim() !== '' ? Number(value) : null
 
@@ -267,6 +326,19 @@ export const ScheduleForm = ({
       touchBefore: isSync && touchBefore,
       scrubAfter: isSync && scrubAfter ? scrubArgs(scrubAfterOptions) : null,
     })
+    // The array's allow lists, only when they changed
+    const saved = listsOf(configPath)
+    const lists = {
+      deletions: parseGuardPatterns(allowedDeletions),
+      updates: parseGuardPatterns(allowedUpdates),
+    }
+    if (
+      isSync &&
+      (lists.deletions.join('\n') !== parseGuardPatterns(saved.deletions).join('\n') ||
+        lists.updates.join('\n') !== parseGuardPatterns(saved.updates).join('\n'))
+    ) {
+      onAllowListsChange?.(configPath, lists)
+    }
   }
 
   const timeInput = (
@@ -313,7 +385,12 @@ export const ScheduleForm = ({
             <Select
               id={fieldId('config')}
               value={configPath}
-              onChange={setConfigPath}
+              onChange={(path) => {
+                setConfigPath(path)
+                // Another array has its own allow lists
+                setAllowedDeletions(listsOf(path).deletions)
+                setAllowedUpdates(listsOf(path).updates)
+              }}
               options={configs.map((cfg) => ({
                 value: cfg.path,
                 label: cfg.name,
@@ -613,6 +690,23 @@ export const ScheduleForm = ({
                       className="font-mono tabular-nums"
                     />
                   </div>
+                  <AllowList
+                    id={fieldId('allowed-deleted')}
+                    label={m.schedules_guard_allowed_deleted()}
+                    value={allowedDeletions}
+                    onChange={setAllowedDeletions}
+                    invalid={invalidPattern(allowedDeletions)}
+                  />
+                  <AllowList
+                    id={fieldId('allowed-updated')}
+                    label={m.schedules_guard_allowed_updated()}
+                    value={allowedUpdates}
+                    onChange={setAllowedUpdates}
+                    invalid={invalidPattern(allowedUpdates)}
+                  />
+                  <p className="text-sm text-muted-foreground sm:col-span-2">
+                    {m.schedules_guard_allowed_hint()}
+                  </p>
                 </div>
               </OptionRow>
             </div>

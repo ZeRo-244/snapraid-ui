@@ -100,6 +100,8 @@ export const useUpdateConfig = () => {
       path: string
       name?: string
       enabled?: boolean
+      allowedDeletions?: string[]
+      allowedUpdates?: string[]
     }) => updateConfig(path, changes),
     // Show the new name or switch state right away, rolled back if the backend refuses it
     onMutate: async ({ path, ...changes }) => {
