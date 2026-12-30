@@ -1,5 +1,6 @@
 import type { DiskSelfTest, SelfTestType, SmartReport } from '@shared/types'
 import {
+  keepPreviousData,
   skipToken,
   useMutation,
   useQuery,
@@ -68,6 +69,10 @@ export const useSmartHistory = (
     queryKey: queryKeys.smartHistory(configPath ?? '', readAt ?? ''),
     queryFn:
       configPath && readAt ? () => getSmartHistory(configPath) : skipToken,
+    // A new read means a new key: until its history is there the old one stays, else the sparklines
+    // vanish for a moment and the disk rows jump (another array's history is not kept)
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === (configPath ?? '') ? keepPreviousData(previous) : undefined,
   })
 }
 

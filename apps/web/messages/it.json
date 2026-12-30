@@ -141,6 +141,8 @@
   "smart_monitor_last_updated": "Ultimo aggiornamento",
   "smart_monitor_last_measured": "Ultima misura",
   "smart_measured": "Misurato {time}",
+  "smart_last_measured": "{celsius} °C, {time}",
+  "smart_last_measured_untimed": "{celsius} °C",
   "smart_monitor_critical_message": "Sostituisci presto questi dischi, mostrano segni di guasto:",
   "smart_monitor_warning_message": "Tieni d'occhio questi dischi:",
   "smart_monitor_temperature": "Temperatura",

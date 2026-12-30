@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { cn, formatRelativeTime } from '../../lib/utils'
 import * as m from '../../paraglide/messages'
 import { getLocale } from '../../paraglide/runtime'
+import { isOldReading } from '../../lib/smart-power'
 import { Card } from '../ui/card'
 import {
   DETAILS_ID,
@@ -70,6 +71,8 @@ export const DiskCard = ({
   selfTest?: DiskSelfTest
 }) => {
   const style = LEVEL_STYLES[assessment.level]
+  // Right after a spin-up (or for an idle disk) the value is that of an old reading
+  const oldReading = isOldReading(disk.measuredAt)
   const tempLevel =
     disk.temperature === undefined ? 'ok' : temperatureLevel(disk.temperature)
   const missing = <span className="text-muted-foreground">–</span>
@@ -141,15 +144,41 @@ export const DiskCard = ({
       )}
 
       {disk.standby ? (
-        <p className="text-sm text-muted-foreground">
-          {m.smart_monitor_standby_hint()}
-        </p>
+        <div className="space-y-1 text-sm text-muted-foreground">
+          {disk.temperature !== undefined && (
+            <p
+              className="font-mono tabular-nums"
+              title={
+                disk.measuredAt
+                  ? new Date(disk.measuredAt).toLocaleString(getLocale())
+                  : undefined
+              }
+            >
+              {disk.measuredAt
+                ? m.smart_last_measured({
+                    celsius: String(disk.temperature),
+                    time: formatRelativeTime(disk.measuredAt, getLocale()),
+                  })
+                : m.smart_last_measured_untimed({
+                    celsius: String(disk.temperature),
+                  })}
+            </p>
+          )}
+          <p>{m.smart_monitor_standby_hint()}</p>
+        </div>
       ) : (
         <>
           <div className="grid grid-cols-3 gap-3">
             <Stat
               label={m.smart_monitor_temperature()}
-              className={TEMPERATURE_TEXT[tempLevel]}
+              className={
+                oldReading ? 'text-muted-foreground' : TEMPERATURE_TEXT[tempLevel]
+              }
+              title={
+                oldReading && disk.measuredAt
+                  ? formatRelativeTime(disk.measuredAt, getLocale())
+                  : undefined
+              }
             >
               {disk.temperature === undefined ? (
                 missing

@@ -141,6 +141,8 @@
   "smart_monitor_last_updated": "Zuletzt aktualisiert",
   "smart_monitor_last_measured": "Zuletzt gemessen",
   "smart_measured": "Gemessen {time}",
+  "smart_last_measured": "{celsius} °C, {time}",
+  "smart_last_measured_untimed": "{celsius} °C",
   "smart_monitor_critical_message": "Diese Platten zeigen Ausfallzeichen und sollten bald ersetzt werden:",
   "smart_monitor_warning_message": "Diese Platten solltest du im Auge behalten:",
   "smart_monitor_temperature": "Temperatur",

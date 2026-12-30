@@ -19,9 +19,10 @@ import {
   MoreHorizontal,
 } from 'lucide-react'
 import { lazy, type ReactNode, Suspense, useState } from 'react'
-import { cn, formatGB, usageBarColor } from '../lib/utils'
+import { cn, formatGB, formatRelativeTime, usageBarColor } from '../lib/utils'
 import * as m from '../paraglide/messages'
 import { getLocale } from '../paraglide/runtime'
+import { isOldReading } from '../lib/smart-power'
 import { LoadingHint, Skeleton } from './Skeleton'
 import {
   sparklinePoints,
@@ -71,6 +72,8 @@ interface DisksPanelProps {
   fsDegraded: string[] // Disks on a filesystem running degraded with a missing device
   // Current temperature by disk from the live SMART read, and the daily history for the trend
   temperatures?: Record<string, number | undefined>
+  // When each of those was measured (snapraid-daemon); a sleeping disk shows its last one greyed out
+  temperatureTimes?: Record<string, string | undefined>
   smartHistory?: Record<string, SmartHistoryPoint[]>
   // Spin one disk, or all of them without a name, up or down
   onPower?: (action: 'up' | 'down', disk?: string) => void
@@ -197,14 +200,39 @@ const TONE_VALUE = {
 const TemperatureTrend = ({
   current,
   points,
+  old = false,
+  measuredAt,
 }: {
   current: number | undefined
   points: SmartHistoryPoint[] | undefined
+  // Not the current value: the disk sleeps (it can't be read) or the reading is old, e.g. right after
+  // a spin-up. Shown greyed out with its age.
+  old?: boolean
+  measuredAt?: string
 }) => {
   const series = temperatureSeries(points)
   const value = current ?? series.at(-1)
   if (value === undefined)
     return <span className="text-muted-foreground">–</span>
+  if (old) {
+    const label =
+      measuredAt && current !== undefined
+        ? m.smart_last_measured({
+            celsius: String(value),
+            time: formatRelativeTime(measuredAt, getLocale()),
+          })
+        : m.smart_last_measured_untimed({ celsius: String(value) })
+    return (
+      <span
+        className="font-mono text-xs tabular-nums text-muted-foreground"
+        title={
+          measuredAt ? new Date(measuredAt).toLocaleString(getLocale()) : undefined
+        }
+      >
+        {label}
+      </span>
+    )
+  }
   const tone = temperatureTone(value)
   const line = sparklinePoints(series, 44, 16)
   const range =
@@ -560,6 +588,7 @@ export const DisksPanel = ({
   smartCritical,
   fsDegraded,
   temperatures = {},
+  temperatureTimes = {},
   smartHistory = {},
   onPower,
   powerDisabled = false,
@@ -602,6 +631,11 @@ export const DisksPanel = ({
       <TemperatureTrend
         current={temperatures[name]}
         points={smartHistory[name]}
+        old={
+          powerByName.get(name) === 'Standby' ||
+          isOldReading(temperatureTimes[name])
+        }
+        measuredAt={temperatureTimes[name]}
       />
     ) : undefined
   const actionsOf = (name: string) =>

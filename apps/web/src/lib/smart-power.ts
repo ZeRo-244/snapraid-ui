@@ -29,3 +29,11 @@ export const lastMeasured = (disks: SmartDiskInfo[]): string | undefined =>
     .filter((time): time is string => !!time)
     .sort()
     .at(-1)
+
+// A disk in use gets a reading every 30 s (the host's smart-live service, or a job's temp_limit check);
+// an older one is not its current state, e.g. right after a spin-up before the first new reading
+export const CURRENT_READING_MS = 90_000
+
+/** The reading is too old to show as the current value; without a reading time nobody can tell */
+export const isOldReading = (measuredAt: string | undefined, now = Date.now()): boolean =>
+  measuredAt !== undefined && now - Date.parse(measuredAt) > CURRENT_READING_MS

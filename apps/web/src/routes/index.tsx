@@ -145,6 +145,13 @@ function Dashboard() {
       ),
     [smartReport],
   )
+  const temperatureTimes = useMemo(
+    () =>
+      Object.fromEntries(
+        (smartReport?.disks ?? []).map((disk) => [disk.name, disk.measuredAt]),
+      ),
+    [smartReport],
+  )
   const diskPower = useDiskPower()
   const handlePower = useCallback(
     (action: 'up' | 'down', disk?: string) => {
@@ -474,6 +481,7 @@ function Dashboard() {
           smartCritical={smartCritical}
           fsDegraded={fsDegraded}
           temperatures={temperatures}
+          temperatureTimes={temperatureTimes}
           smartHistory={smartHistory}
           onPower={handlePower}
           powerDisabled={job.isRunning || diskPower.isPending}
