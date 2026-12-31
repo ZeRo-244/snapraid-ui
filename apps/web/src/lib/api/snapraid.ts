@@ -26,6 +26,8 @@ import type {
   SmartReport,
   SnapRaidCommand,
   SnapRaidStatus,
+  SyncApproval,
+  SyncApprovalKind,
   UsagePoint,
 } from '@shared/types'
 import { API_BASE, apiFetch } from './constants'
@@ -699,4 +701,35 @@ export const controlSelfTests = async (
   })
   if (!response.ok) throw await apiError(response)
   return (await response.json()).failed
+}
+
+/**
+ * Files approved for the next sync of an array: the sync guard doesn't count them
+ */
+export const getSyncApprovals = async (
+  configPath: string,
+): Promise<SyncApproval[]> => {
+  const response = await apiFetch(
+    `${API_BASE}/snapraid/sync-approvals?path=${encodeURIComponent(configPath)}`,
+  )
+  if (!response.ok) throw await apiError(response)
+  return response.json()
+}
+
+/**
+ * Approve deleted or changed files for the next sync, or withdraw that; the array's approvals after it
+ */
+export const setSyncApprovals = async (
+  configPath: string,
+  kind: SyncApprovalKind,
+  files: RestoreFile[],
+  approve: boolean,
+): Promise<SyncApproval[]> => {
+  const response = await apiFetch(`${API_BASE}/snapraid/sync-approvals`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: configPath, kind, files, approve }),
+  })
+  if (!response.ok) throw await apiError(response)
+  return response.json()
 }

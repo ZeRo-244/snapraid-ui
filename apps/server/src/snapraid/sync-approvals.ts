@@ -1,0 +1,93 @@
+// Files approved on the Changes page for the next sync: a guarded sync (scheduled, or started from
+// Home Assistant / MCP) doesn't count them toward its deleted / changed limits. Exact files, unlike the
+// array's allow lists; spent by the next successful sync of the array. Kept in sync-approvals.json.
+import type { SyncApproval, SyncApprovalKind } from "@shared/types.ts";
+import { readFile } from "node:fs/promises";
+import { resolveFromBase } from "../config/config.ts";
+import { writeTextFileAtomic } from "../system/atomic-write.ts";
+import { existsSync } from "../system/fs.ts";
+
+const STATE_FILE = "sync-approvals.json";
+// A diff can list very many files; an approval is for a few that are known
+export const MAX_APPROVALS = 10_000;
+
+type State = Record<string, SyncApproval[]>;
+
+// One queue at a time, so two quick clicks don't lose each other's change
+let pending: Promise<unknown> = Promise.resolve();
+const serialized = <T>(work: () => Promise<T>): Promise<T> => {
+  const next = pending.then(work, work);
+  pending = next.catch(() => undefined);
+  return next;
+};
+
+const load = async (): Promise<State> => {
+  const path = resolveFromBase(STATE_FILE);
+  if (!existsSync(path)) return {};
+  try {
+    return JSON.parse(await readFile(path, "utf8"));
+  } catch {
+    return {};
+  }
+};
+
+const save = (state: State) => writeTextFileAtomic(resolveFromBase(STATE_FILE), JSON.stringify(state, null, 2));
+
+const keyOf = (configPath: string) => resolveFromBase(configPath);
+const sameFile = (a: Pick<SyncApproval, "kind" | "disk" | "path">, b: Pick<SyncApproval, "kind" | "disk" | "path">) =>
+  a.kind === b.kind && a.disk === b.disk && a.path === b.path;
+
+export const getApprovals = async (configPath: string): Promise<SyncApproval[]> =>
+  (await load())[keyOf(configPath)] ?? [];
+
+/**
+ * Approve files of one kind for the next sync, or withdraw their approval; returns the array's approvals
+ */
+export const setApprovals = (
+  configPath: string,
+  kind: SyncApprovalKind,
+  files: Array<{ disk: string; path: string }>,
+  approve: boolean,
+  now = new Date(),
+): Promise<SyncApproval[]> =>
+  serialized(async () => {
+    const state = await load();
+    const key = keyOf(configPath);
+    let list = (state[key] ?? []).filter((entry) => !files.some((file) => sameFile(entry, { kind, ...file })));
+    if (approve) {
+      list = [...list, ...files.map((file) => ({ kind, disk: file.disk, path: file.path, approvedAt: now.toISOString() }))];
+    }
+    if (list.length > MAX_APPROVALS) throw new RangeError(`More than ${MAX_APPROVALS} approved files`);
+    if (list.length > 0) state[key] = list;
+    else delete state[key];
+    await save(state);
+    return list;
+  });
+
+/**
+ * A sync of the array that started at `startedAt` succeeded: what was approved before it is synced now.
+ * Approvals made while it ran stay, it had looked at the files already.
+ */
+export const spendApprovals = (configPath: string, startedAt: string): Promise<void> =>
+  serialized(async () => {
+    const state = await load();
+    const key = keyOf(configPath);
+    const list = state[key];
+    if (!list) return;
+    const left = list.filter((entry) => entry.approvedAt > startedAt);
+    if (left.length === list.length) return;
+    if (left.length > 0) state[key] = left;
+    else delete state[key];
+    await save(state);
+  });
+
+/** Whether a file of the diff is approved */
+export const isApproved = (
+  approvals: readonly SyncApproval[],
+  status: "removed" | "updated",
+  disk: string | undefined,
+  path: string,
+): boolean => {
+  const kind: SyncApprovalKind = status === "removed" ? "deleted" : "changed";
+  return approvals.some((entry) => entry.kind === kind && entry.disk === disk && entry.path === path);
+};

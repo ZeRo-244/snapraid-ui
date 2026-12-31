@@ -6,6 +6,7 @@ export const queryKeys = {
   snapraidConfig: (path: string) => ['snapraid-config', path] as const,
   currentJob: ['current-job'] as const,
   runningReads: ['running-reads'] as const,
+  syncApprovals: (path: string) => ['sync-approvals', path] as const,
   lastRead: (kind: 'diff' | 'dup' | 'list', path: string) =>
     ['last-read', kind, path] as const,
   status: ['status'] as const,

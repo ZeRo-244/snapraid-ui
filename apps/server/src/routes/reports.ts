@@ -8,6 +8,7 @@ import { changedPaths, deleteDuplicates, markGone, MAX_DUPLICATE_DELETIONS } fro
 import type { DuplicateDeletion } from "@shared/types.ts";
 import { msg } from "@shared/i18n.ts";
 import { ReadAbortedError, reads } from "../reads/reads.ts";
+import { getApprovals, setApprovals } from "../snapraid/sync-approvals.ts";
 import type { Context } from "hono";
 
 // A read stopped by hand answers like this, the page then shows the result it had
@@ -181,6 +182,31 @@ reports.get("/diff/last", async (c) => {
     });
   } catch (error) {
     return c.json({ error: String(error) }, 500);
+  }
+});
+
+// GET /api/snapraid/sync-approvals - Files approved for the next sync of an array
+reports.get("/sync-approvals", async (c) => {
+  const relativePath = c.req.query("path");
+  if (!relativePath) return c.json({ error: "Missing path parameter" }, 400);
+  return c.json(await getApprovals(resolveFromBase(relativePath)));
+});
+
+// POST /api/snapraid/sync-approvals - Approve deleted or changed files for the next sync, or withdraw
+// that: { path, kind: "deleted" | "changed", files: [{ disk, path }], approve }
+reports.post("/sync-approvals", async (c) => {
+  const body = await c.req.json<{ path?: string; kind?: string; files?: unknown; approve?: boolean }>();
+  const valid = Array.isArray(body.files) &&
+    body.files.length > 0 &&
+    body.files.every((file) => typeof file?.disk === "string" && typeof file?.path === "string");
+  if (!body.path || (body.kind !== "deleted" && body.kind !== "changed") || !valid) {
+    return c.json({ error: "Missing path, kind or files" }, 400);
+  }
+  try {
+    const files = (body.files as Array<{ disk: string; path: string }>).map(({ disk, path }) => ({ disk, path }));
+    return c.json(await setApprovals(resolveFromBase(body.path), body.kind, files, body.approve !== false));
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : String(error) }, 400);
   }
 });
 

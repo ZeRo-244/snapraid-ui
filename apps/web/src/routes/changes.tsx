@@ -1,6 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { AlertTriangle, History, RefreshCw, Search, Undo2 } from 'lucide-react'
+import {
+  AlertTriangle,
+  History,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  ShieldOff,
+  Undo2,
+} from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ConfigBar } from '../components/ConfigBar'
 import { errorMessage, useFeedback } from '../components/Feedback'
@@ -27,6 +35,8 @@ import {
   useLastRead,
   useLastRuns,
   useSchedules,
+  useSetSyncApprovals,
+  useSyncApprovals,
 } from '../hooks/queries'
 import { useAppShell } from '../hooks/useAppShell'
 import { useJob } from '../hooks/useJob'
@@ -46,6 +56,7 @@ import {
   otherChanges,
   type RecoveryKind,
   recoverableFiles,
+  recoveryKey,
 } from '../lib/recovery'
 import { cn, formatBytes, formatRelativeTime } from '../lib/utils'
 import * as m from '../paraglide/messages'
@@ -161,6 +172,9 @@ function ChangesContent({
   // sync: SnapRAID leaves its time as is when that could mix it up with another file.
   const [restored, setRestored] = useState<Set<string>>(new Set())
   const restoring = useRef<string[]>([])
+  // Approved for the next sync: the sync guard doesn't count them
+  const approvals = useSyncApprovals(configPath)
+  const setApprovals = useSetSyncApprovals()
   const all = useMemo(() => recoverableFiles(diff), [diff])
   const others = useMemo(() => otherChanges(diff), [diff])
   const files = useMemo(
@@ -184,10 +198,12 @@ function ChangesContent({
       }
       restoring.current = []
       setSelected(new Set())
+      // A successful sync uses the approvals up
+      approvals.refetch()
       if (restoredHere) refetch()
     }
     wasRunning.current = job.isRunning
-  }, [job.isRunning, job.lastResult, refetch])
+  }, [job.isRunning, job.lastResult, refetch, approvals.refetch])
 
   const configFile = configPath.replace(/^.*[/\\]/, '')
   const nextSync = schedules
@@ -244,6 +260,14 @@ function ChangesContent({
   const visibleChanges = changes.filter((file) => matchesChange(file, search))
   const newBytes = others.added.reduce((sum, file) => sum + (file.size ?? 0), 0)
   const chosen = list.filter((file) => selected.has(file.key))
+  const approvedKeys = new Set(
+    (approvals.data ?? [])
+      .filter((approval) => approval.kind === kind)
+      .map((approval) => recoveryKey(approval)),
+  )
+  const chosenApproved = chosen.filter((file) => approvedKeys.has(file.key))
+  const chosenOpen = chosen.filter((file) => !approvedKeys.has(file.key))
+  const approvalCount = approvals.data?.length ?? 0
   const allVisibleSelected =
     visible.length > 0 && visible.every((file) => selected.has(file.key))
 
@@ -288,6 +312,25 @@ function ChangesContent({
       toast.success(m.recovery_started({ count: String(chosen.length) }))
     } catch (restoreError) {
       job.fail('fix', errorMessage(restoreError))
+    }
+  }
+
+  // Approve the chosen files for the next sync, or withdraw their approval
+  const handleApprove = async (approve: boolean) => {
+    if (kind !== 'deleted' && kind !== 'changed') return
+    const files = (approve ? chosenOpen : chosenApproved).map(
+      ({ disk, path }) => ({ disk, path }),
+    )
+    try {
+      await setApprovals.mutateAsync({ configPath, kind, files, approve })
+      toast.success(
+        approve
+          ? m.changes_approved_toast({ count: String(files.length) })
+          : m.changes_unapproved_toast({ count: String(files.length) }),
+      )
+      setSelected(new Set())
+    } catch (approveError) {
+      toast.error(errorMessage(approveError))
     }
   }
 
@@ -414,6 +457,12 @@ function ChangesContent({
                 {m.recovery_changed_hint()}
               </p>
             )}
+            {restoreTab && approvalCount > 0 && (
+              <p className="flex items-start gap-2 border-t bg-green-50/60 px-5 py-3 text-sm text-green-900">
+                <ShieldCheck className="mt-0.5 size-4 shrink-0" />
+                {m.changes_approved_summary({ count: String(approvalCount) })}
+              </p>
+            )}
 
             {!restoreTab ? (
               <ChangeList
@@ -459,6 +508,12 @@ function ChangesContent({
                         </TableCell>
                         <TableCell className="font-mono text-[13px] break-all whitespace-normal">
                           {file.path}
+                          {approvedKeys.has(file.key) && (
+                            <Badge variant="success" className="ml-2 font-sans">
+                              <ShieldCheck />
+                              {m.changes_approved_badge()}
+                            </Badge>
+                          )}
                         </TableCell>
                         <TableCell>
                           <Badge variant="outline">{file.disk}</Badge>
@@ -495,6 +550,27 @@ function ChangesContent({
                 <span className="text-sm text-muted-foreground">
                   {m.recovery_selected({ count: String(chosen.length) })}
                 </span>
+                {chosenApproved.length > 0 && (
+                  <Button
+                    variant="outline"
+                    onClick={() => handleApprove(false)}
+                    disabled={setApprovals.isPending}
+                  >
+                    <ShieldOff />
+                    {m.changes_unapprove({
+                      count: String(chosenApproved.length),
+                    })}
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  onClick={() => handleApprove(true)}
+                  disabled={chosenOpen.length === 0 || setApprovals.isPending}
+                  title={m.changes_approve_hint()}
+                >
+                  <ShieldCheck />
+                  {m.changes_approve({ count: String(chosenOpen.length) })}
+                </Button>
                 <Button
                   onClick={handleRestore}
                   disabled={chosen.length === 0 || job.isRunning}

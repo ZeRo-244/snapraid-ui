@@ -2,6 +2,8 @@ import { startMonthlyReport } from "./notifications/monthly-report.ts";
 import { sendReport } from "./notifications/send-report.ts";
 import { loadNotificationSettings } from "./notifications/notifications.ts";
 import { recordRun } from "./snapraid/run-history.ts";
+import { spendApprovals } from "./snapraid/sync-approvals.ts";
+import { isSuccessful } from "./snapraid/run-report.ts";
 import { notifyManualRun } from "./notifications/notification-events.ts";
 import type { Server } from "bun";
 import { Hono } from "hono";
@@ -149,12 +151,16 @@ const main = async (): Promise<void> => {
   const withRunHistory = (next: SnapRaidEngine): SnapRaidEngine =>
     wrapJobs(next, async (request, run) => {
       const { command, configPath } = request;
+      const startedAt = new Date().toISOString();
       const outcome = await run(request).catch(async (error) => {
         // A job that never started because another one runs is no failed run
         if (!(error instanceof EngineBusyError)) await recordRun({ command, configPath, result: "error" });
         throw error;
       });
       await recordRun({ command, configPath, result: outcome.report.result });
+      if (command === "sync" && isSuccessful(outcome.report.result)) {
+        await spendApprovals(configPath, startedAt).catch((error) => console.error("Clearing sync approvals failed:", error));
+      }
       await rotateLogs().catch((error) => console.error("Failed to delete old logs:", error));
       return outcome;
     });
@@ -167,6 +173,9 @@ const main = async (): Promise<void> => {
     next.onAdoptedEnd(({ command, configPath, outcome }) =>
       void (async () => {
         await recordRun({ command, configPath, result: outcome.report.result });
+        if (command === "sync" && isSuccessful(outcome.report.result)) {
+          await spendApprovals(configPath, outcome.output.timestamp);
+        }
         broadcast({
           type: "complete",
           command,

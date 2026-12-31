@@ -9,7 +9,7 @@ export interface RecoverableFile extends RestoreFile {
   key: string
 }
 
-const keyOf = (file: RestoreFile) => `${file.disk}\u0000${file.path}`
+export const recoveryKey = (file: RestoreFile) => `${file.disk}\u0000${file.path}`
 
 /**
  * Files parity still has in their state of the last sync: deleted ones and changed ones.
@@ -23,7 +23,7 @@ export const recoverableFiles = (
       .filter((file) => file.status === status && file.disk)
       .map((file) => {
         const restore = { disk: file.disk as string, path: file.name }
-        return { ...restore, key: keyOf(restore) }
+        return { ...restore, key: recoveryKey(restore) }
       })
       .sort(
         (a, b) => a.disk.localeCompare(b.disk) || a.path.localeCompare(b.path),

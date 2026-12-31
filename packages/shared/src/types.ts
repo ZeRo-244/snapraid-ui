@@ -402,7 +402,7 @@ export interface ScheduleOutcome {
   deletedFiles?: number; // Deleted files diff reported, for too_many_deleted
   updatedFiles?: number; // Updated files diff reported, for too_many_updated
   limit?: number; // The limit that was exceeded, for too_many_deleted and too_many_updated
-  allowedFiles?: number; // Files of that kind on the allow list, not counted, for too_many_deleted/updated
+  allowedFiles?: number; // Files of that kind on the allow list or approved, not counted, for too_many_deleted/updated
   disks?: string[]; // Missing or empty disks, for disk_missing
   error?: string;
   steps?: ScheduleStepOutcome[]; // Only for schedules that run more than one command
@@ -482,6 +482,15 @@ export interface ProtectedSearch {
 }
 
 // Diff report types (from snapraid diff command)
+// A file approved on the Changes page for the next sync: the sync guard doesn't count it
+export type SyncApprovalKind = 'deleted' | 'changed';
+export interface SyncApproval {
+  kind: SyncApprovalKind;
+  disk: string;
+  path: string;            // As diff reports it
+  approvedAt: string;      // ISO
+}
+
 export interface DiffFileInfo {
   status: 'equal' | 'added' | 'removed' | 'updated' | 'moved' | 'copied' | 'restored';
   name: string;            // File path/name

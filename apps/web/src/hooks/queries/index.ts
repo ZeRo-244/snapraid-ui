@@ -1,4 +1,5 @@
 // All queries and mutations of the API, one file per area
+export * from './approvals'
 export * from './arrays'
 export * from './disks'
 export * from './jobs'

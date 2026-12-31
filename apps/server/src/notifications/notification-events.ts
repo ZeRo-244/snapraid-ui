@@ -35,7 +35,7 @@ const TEXT = {
     dataErrorsHint: "Blocks marked as bad can be repaired with \"Repair and verify\" on the dashboard.",
     skip: {
       job_running: "Another job was running.",
-      allowed: (count: number) => ` ${count} more on the schedule's allow list were not counted.`,
+      allowed: (count: number) => ` ${count} more on the array's allow list or approved for this sync were not counted.`,
       too_many_deleted: (count: number, max: number) =>
         `diff reports ${count} deleted files, more than the limit of ${max}. Check that no disk is missing, then start the sync manually.`,
       too_many_updated: (count: number, max: number) =>
@@ -109,7 +109,7 @@ const TEXT = {
     dataErrorsHint: "Als fehlerhaft markierte Blöcke lassen sich im Dashboard mit „Reparieren und prüfen“ reparieren.",
     skip: {
       job_running: "Es lief gerade ein anderer Job.",
-      allowed: (count: number) => ` ${count} weitere stehen auf der Erlaubt-Liste des Zeitplans und zählen nicht.`,
+      allowed: (count: number) => ` ${count} weitere stehen auf der Erlaubt-Liste des Arrays oder wurden für diesen Sync freigegeben und zählen nicht.`,
       too_many_deleted: (count: number, max: number) =>
         `diff meldet ${count} gelöschte Dateien, mehr als die Grenze von ${max}. Prüfe, ob eine Platte fehlt, und starte den Sync dann manuell.`,
       too_many_updated: (count: number, max: number) =>
@@ -185,7 +185,7 @@ const TEXT = {
     dataErrorsHint: "I blocchi segnati come danneggiati si possono riparare con «Ripara e verifica» nella dashboard.",
     skip: {
       job_running: "Era in esecuzione un altro job.",
-      allowed: (count: number) => ` Altri ${count} sono nella lista consentiti della pianificazione e non contano.`,
+      allowed: (count: number) => ` Altri ${count} sono nella lista consentiti dell'array o approvati per questo sync e non contano.`,
       too_many_deleted: (count: number, max: number) =>
         `diff segnala ${count} file eliminati, più del limite di ${max}. Verifica che non manchi un disco, poi avvia il sync manualmente.`,
       too_many_updated: (count: number, max: number) =>

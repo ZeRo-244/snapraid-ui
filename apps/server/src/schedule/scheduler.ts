@@ -18,6 +18,8 @@ import { heartbeatAfterRun, notifyRun, notifySkipped, notifySmart } from "../not
 import { msg } from "@shared/i18n.ts";
 import { matchesGuardPatterns } from "@shared/sync-guard.ts";
 import { type AllowLists, allowListsOf } from "./allow-lists.ts";
+import { getApprovals, isApproved } from "../snapraid/sync-approvals.ts";
+import type { SyncApproval } from "@shared/types.ts";
 import { blockingIssues } from "../disks/disk-check.ts";
 import { holdContainers } from "../system/container-pause.ts";
 import { rememberStatus } from "../snapraid/status-cache.ts";
@@ -157,22 +159,27 @@ export const checkSyncGuard = async (
   snapraidConfigPath: string,
   // The array's allow lists; read from its config entry when not given
   allowLists?: AllowLists,
+  // Files approved on the Changes page; read when not given
+  approvals?: SyncApproval[],
 ): Promise<ScheduleOutcome | null> => {
   const { maxDeletedFiles, maxUpdatedFiles } = schedule;
   if (schedule.command !== "sync" || (maxDeletedFiles == null && maxUpdatedFiles == null)) return null;
 
   try {
     const lists = allowLists ?? await allowListsOf(snapraidConfigPath);
+    const approved = approvals ?? await getApprovals(snapraidConfigPath);
     const diff = await engine.readDiff(snapraidConfigPath);
     if (diff.failed) {
       return skipped({ skipReason: "diff_failed", error: diff.rawOutput.trim().split("\n").pop() });
     }
-    // Files on the allow list don't count. Only listed files can be on it: a diff that lists fewer
-    // than it counts (the daemon lists at most 100000) excuses fewer, never more.
+    // Files on the allow list or approved don't count. Only listed files can be: a diff that lists
+    // fewer than it counts (the daemon lists at most 100000) excuses fewer, never more.
     const allowed = (status: "removed" | "updated", patterns: string[] | undefined) =>
-      patterns?.length
-        ? diff.files.filter((file) => file.status === status && matchesGuardPatterns(patterns, file.disk, file.name)).length
-        : 0;
+      diff.files.filter((file) =>
+        file.status === status &&
+        ((patterns?.length ?? 0) > 0 && matchesGuardPatterns(patterns ?? [], file.disk, file.name) ||
+          isApproved(approved, status, file.disk, file.name))
+      ).length;
     const allowedDeleted = allowed("removed", lists.deletions);
     const deleted = Math.max(0, diff.deletedFiles - allowedDeleted);
     if (maxDeletedFiles != null && deleted > maxDeletedFiles) {
