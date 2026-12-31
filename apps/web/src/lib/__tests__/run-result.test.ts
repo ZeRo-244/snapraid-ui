@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { parseRunResult } from '@shared/run-result'
+import type { LogFile } from '@shared/types'
 import { describe, expect, it } from 'vitest'
+import { isLiveLog } from '../run-result'
 
 const fixture = (name: string) =>
   readFileSync(
@@ -36,5 +38,24 @@ describe('parseRunResult in the log viewer', () => {
     expect(parseRunResult(fixture('check.log'))).toBe('warning')
     expect(parseRunResult(fixture('status-bad.log'))).toBe('error')
     expect(parseRunResult(`${fixture('touch.log')}\nsigint:`)).toBe('aborted')
+  })
+})
+
+describe('isLiveLog', () => {
+  const log = (result: LogFile['result'], modified?: string): LogFile => ({
+    filename: 'x.log',
+    path: '/x.log',
+    command: 'diff',
+    timestamp: '2026-12-31T10:00:00.000Z',
+    size: 1,
+    result,
+    modified,
+  })
+  const now = Date.parse('2026-12-31T10:05:00.000Z')
+  it('is a log without its result that was written to in the last 2 minutes', () => {
+    expect(isLiveLog(log('incomplete', '2026-12-31T10:04:00.000Z'), now)).toBe(true)
+    expect(isLiveLog(log('incomplete', '2026-12-31T10:02:00.000Z'), now)).toBe(false)
+    expect(isLiveLog(log('ok', '2026-12-31T10:04:59.000Z'), now)).toBe(false)
+    expect(isLiveLog(log('incomplete'), now)).toBe(false)
   })
 })

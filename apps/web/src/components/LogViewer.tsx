@@ -26,7 +26,7 @@ import {
   type ParsedLog,
   parseLog,
 } from '../lib/log-parse'
-import { getResultLabel, RESULT_ICONS } from '../lib/run-result'
+import { getResultLabel, isLiveLog, RESULT_ICONS } from '../lib/run-result'
 import {
   cn,
   formatBytes,
@@ -488,13 +488,21 @@ export const LogViewer = ({ selectedLog, onSelectLog }: LogViewerProps) => {
   const { currentJob } = useJob()
   const isRunning = !!selectedLog && currentJob?.logFile === selectedLog
   const { data: logs = [] } = useLogs()
+  const listed = logs.find((entry) => entry.filename === selectedLog)
+  const live = isRunning || (!!listed && isLiveLog(listed))
   const {
     data: content,
     isLoading,
     isError,
+    refetch: refetchContent,
   } = useLogContent(selectedLog ?? undefined, {
-    refetchInterval: isRunning ? LIVE_REFRESH_MS : false,
+    refetchInterval: live ? LIVE_REFRESH_MS : false,
   })
+  // The list saw the log grow or end (also one of a read, which is no job): read it again
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on a change of the list entry only
+  useEffect(() => {
+    if (listed) refetchContent()
+  }, [listed?.size, listed?.modified, listed?.result])
   const handleDelete = useDeleteLogAction(selectedLog, onSelectLog)
   const [tab, setTab] = useState<Tab>('overview')
   const [jump, setJump] = useState<{ line: number } | null>(null)

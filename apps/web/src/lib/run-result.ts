@@ -1,4 +1,4 @@
-import type { RunResult } from '@shared/types'
+import type { LogFile, RunResult } from '@shared/types'
 import {
   Ban,
   CircleCheck,
@@ -31,3 +31,15 @@ export const getResultLabel = (result: RunResult): string => {
       return m.run_result_incomplete()
   }
 }
+
+// A log without a final result that was written to this recently is probably still being written
+const LIVE_LOG_MS = 2 * 60_000
+
+/**
+ * Still being written, as far as the list can tell: a job or a read (a diff from the Changes page or
+ * the sync preview isn't a job) writes it, or it lacks its last lines for a moment after the end
+ */
+export const isLiveLog = (log: LogFile, now = Date.now()): boolean =>
+  log.result === 'incomplete' &&
+  !!log.modified &&
+  now - Date.parse(log.modified) < LIVE_LOG_MS

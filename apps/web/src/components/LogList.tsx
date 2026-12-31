@@ -1,10 +1,10 @@
 import type { LogFile, SnapRaidCommand } from '@shared/types'
 import { FilterX, ScrollText } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useDeleteLog, useLogs } from '../hooks/queries'
+import { useDeleteLog, useLogs, useRunningReads } from '../hooks/queries'
 import { useJob } from '../hooks/useJob'
 import { getCommandLabel } from '../lib/commands'
-import { getResultLabel } from '../lib/run-result'
+import { getResultLabel, isLiveLog } from '../lib/run-result'
 import { dayKey, formatDayHeading } from '../lib/utils'
 import * as m from '../paraglide/messages'
 import { getLocale } from '../paraglide/runtime'
@@ -70,18 +70,26 @@ export const LogList = ({ selectedLog, onSelectLog }: LogListProps) => {
 
   const { currentJob } = useJob()
   const runningLog = currentJob?.logFile
-  // Size and duration of the running log grow
+  // Diffs, duplicate searches and file lists write logs too, without being jobs
+  const { data: reads } = useRunningReads()
+  const readRunning = (reads?.length ?? 0) > 0
+  // Size and duration of the running log grow; a log without its result yet gets it shortly
   const {
     data: logs = [],
     isLoading,
     refetch,
-  } = useLogs({ refetchInterval: runningLog ? 5000 : false })
+  } = useLogs({
+    refetchInterval: (query) =>
+      runningLog || readRunning || (query.state.data ?? []).some((log) => isLiveLog(log))
+        ? 5000
+        : false,
+  })
   const handleDelete = useDeleteLogAction(selectedLog, onSelectLog)
 
-  // A job that just started writes a new log
+  // A job or read that just started writes a new log, one that just ended has its result
   useEffect(() => {
-    if (runningLog) refetch()
-  }, [runningLog, refetch])
+    refetch()
+  }, [runningLog, readRunning, refetch])
 
   const commandCounts = useMemo(() => {
     const counts = new Map<SnapRaidCommand, number>()
