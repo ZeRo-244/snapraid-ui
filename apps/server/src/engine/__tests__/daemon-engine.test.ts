@@ -338,6 +338,7 @@ test("daemon engine - basic auth and errors", async () => {
 test("daemon mapping - array and disks become the UI's status", () => {
   const status = toStatus(ARRAY, DISKS);
   expect(status.scrubPercentage).toEqual(75);
+  expect(status.unscrubbedBlocks! / status.totalBlocks!).toBeCloseTo(0.25, 2);
   expect([status.totalUsedGB, status.totalFreeGB]).toEqual([5000, 3000]);
   expect([status.oldestScrubDays, status.medianScrubDays, status.newestScrubDays]).toEqual([42, 7, 0]);
   expect(status.disks?.map((disk) => [disk.name, disk.usePercent])).toEqual([["d1", 75], ["d2", 50]]);

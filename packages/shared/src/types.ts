@@ -95,6 +95,8 @@ export interface SnapRaidStatus {
   restoredFiles?: number; // From diff command
   // Additional info from 'status' command
   scrubPercentage?: number; // % of array that is scrubbed
+  unscrubbedBlocks?: number; // Blocks a sync wrote that no scrub has read yet
+  totalBlocks?: number; // Blocks of the array
   syncIncomplete?: boolean; // Blocks without parity, the last sync was interrupted or failed
   unsyncedBlocks?: number;
   oldestScrubDays?: number; // Days since oldest block was scrubbed

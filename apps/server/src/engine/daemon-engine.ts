@@ -299,6 +299,7 @@ export const toStatus = (array: DaemonArray, disks: DaemonDisks): SnapRaidStatus
     syncIncomplete: unsynced > 0,
     unsyncedBlocks: unsynced,
     scrubPercentage: total > 0 ? Math.floor((1 - (array.blocks_unscrubbed ?? 0) / total) * 100) : undefined,
+    ...(total > 0 ? { unscrubbedBlocks: array.blocks_unscrubbed ?? 0, totalBlocks: total } : {}),
     oldestScrubDays: history?.x_axis_low,
     medianScrubDays: history?.x_axis_median,
     newestScrubDays: history?.x_axis_high,

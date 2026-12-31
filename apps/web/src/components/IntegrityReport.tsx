@@ -18,6 +18,7 @@ import {
 import type { ReactNode } from 'react'
 import { Bar } from 'react-chartjs-2'
 import { useChartAnimation } from '../lib/theme'
+import { formatUnscrubbed } from '../lib/scrub-blocks'
 import { cn, SCRUB_OLDEST_STALE_DAYS, scrubKeepingUp } from '../lib/utils'
 import * as m from '../paraglide/messages'
 import { getLocale } from '../paraglide/runtime'
@@ -259,12 +260,10 @@ export function IntegrityReport({ status, lastScrub }: IntegrityReportProps) {
           {formatDaysAgo(status.newestScrubDays)}
         </Stat>
         <Stat
-          label={m.status_modal_scrubbed()}
-          hint={m.status_modal_scrubbed_hint()}
+          label={m.status_modal_unscrubbed()}
+          hint={m.status_modal_unscrubbed_hint()}
         >
-          {status.scrubPercentage === undefined
-            ? '–'
-            : `${status.scrubPercentage}%`}
+          {formatUnscrubbed(status, locale)}
         </Stat>
         <Stat
           label={m.status_modal_bad_blocks()}

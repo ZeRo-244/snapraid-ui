@@ -152,6 +152,7 @@ export const parseStatusOutput = (output: string, rawOutput: string = output): S
     syncIncomplete,
     unsyncedBlocks: blocks.unsynced,
     scrubPercentage: parseScrubPercentage(blocks.total, blocks.unscrubbed),
+    ...(blocks.total > 0 ? { unscrubbedBlocks: blocks.unscrubbed, totalBlocks: blocks.total } : {}),
     ...parseScrubAge(summary),
     ...totals,
     zeroSubsecondFiles: toInt(summary.get('zerosubsecond_file_count')),
