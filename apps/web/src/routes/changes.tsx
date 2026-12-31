@@ -38,6 +38,7 @@ import {
   useSetSyncApprovals,
   useSyncApprovals,
 } from '../hooks/queries'
+import { queryKeys } from '../hooks/queries/keys'
 import { useAppShell } from '../hooks/useAppShell'
 import { useJob } from '../hooks/useJob'
 import { useSelectedConfig } from '../hooks/useSelectedConfig'
@@ -101,6 +102,10 @@ function ChangesPage() {
   useEffect(() => {
     if (checkedAt) {
       queryClient.invalidateQueries({ queryKey: ['last-runs', selectedConfig] })
+      // A new diff drops approvals of files it no longer lists
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.syncApprovals(selectedConfig ?? ''),
+      })
     }
   }, [checkedAt, queryClient, selectedConfig])
 

@@ -1,7 +1,7 @@
 // Files approved on the Changes page for the next sync: a guarded sync (scheduled, or started from
 // Home Assistant / MCP) doesn't count them toward its deleted / changed limits. Exact files, unlike the
 // array's allow lists; spent by the next successful sync of the array. Kept in sync-approvals.json.
-import type { SyncApproval, SyncApprovalKind } from "@shared/types.ts";
+import type { DiffReport, SyncApproval, SyncApprovalKind } from "@shared/types.ts";
 import { readFile } from "node:fs/promises";
 import { resolveFromBase } from "../config/config.ts";
 import { writeTextFileAtomic } from "../system/atomic-write.ts";
@@ -91,3 +91,30 @@ export const isApproved = (
   const kind: SyncApprovalKind = status === "removed" ? "deleted" : "changed";
   return approvals.some((entry) => entry.kind === kind && entry.disk === disk && entry.path === path);
 };
+
+/**
+ * A diff of the array finished: an approval whose file it doesn't list as removed / changed anymore
+ * (changed back, excluded, synced elsewhere) is dropped, so no approval waits unseen for a later change
+ * of that file. Approvals made after the diff started stay. Only a complete diff decides: not when
+ * SnapRAID stopped early or the file list is shorter than its counts.
+ */
+export const pruneApprovals = (configPath: string, diff: DiffReport, startedAt: string): Promise<void> =>
+  serialized(async () => {
+    if (diff.failed) return;
+    const removed = diff.files.filter((file) => file.status === "removed");
+    const updated = diff.files.filter((file) => file.status === "updated");
+    if (removed.length < diff.deletedFiles || updated.length < diff.modifiedFiles) return;
+    const state = await load();
+    const key = keyOf(configPath);
+    const list = state[key];
+    if (!list) return;
+    const listed = new Set([
+      ...removed.map((file) => `deleted|${file.disk}|${file.name}`),
+      ...updated.map((file) => `changed|${file.disk}|${file.name}`),
+    ]);
+    const left = list.filter((entry) => entry.approvedAt > startedAt || listed.has(`${entry.kind}|${entry.disk}|${entry.path}`));
+    if (left.length === list.length) return;
+    if (left.length > 0) state[key] = left;
+    else delete state[key];
+    await save(state);
+  });

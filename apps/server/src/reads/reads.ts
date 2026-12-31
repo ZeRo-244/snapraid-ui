@@ -10,6 +10,7 @@ import { writeTextFileAtomic } from "../system/atomic-write.ts";
 import { existsSync } from "../system/fs.ts";
 import { readFile } from "node:fs/promises";
 import { withSizes } from "../snapraid/diff-sizes.ts";
+import { pruneApprovals } from "../snapraid/sync-approvals.ts";
 
 /** The reason a stopped read rejects with */
 export class ReadAbortedError extends Error {
@@ -140,10 +141,19 @@ const saveState = (kind: KeptKind, state: Record<string, StoredRead<unknown>>) =
 
 export const reads = createReadTracker();
 
-/** The engine with every diff followed and kept, whoever runs it (Changes page, scheduler, MCP) */
+/**
+ * The engine with every diff followed and kept, whoever runs it (Changes page, scheduler, MCP); a finished
+ * diff also drops sync approvals of files it no longer lists
+ */
 export const withTrackedReads = (engine: SnapRaidEngine, tracker: ReadTracker = reads): SnapRaidEngine => ({
   ...wrapJobs(engine, (request, run) => run(request)),
   // With the sizes of new and changed files: part of the diff's time, and showing it later touches no disk
   readDiff: (configPath) =>
-    tracker.track("diff", configPath, async (signal) => withSizes(configPath, await engine.readDiff(configPath, signal))),
+    tracker.track("diff", configPath, async (signal) => {
+      const startedAt = new Date().toISOString();
+      const diff = await withSizes(configPath, await engine.readDiff(configPath, signal));
+      // Approvals for files this diff doesn't list anymore would wait unseen for a later change
+      if (!signal.aborted) await pruneApprovals(configPath, diff, startedAt).catch((error) => console.error("Failed to drop stale sync approvals:", error));
+      return diff;
+    }),
 });
