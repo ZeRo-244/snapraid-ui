@@ -95,3 +95,16 @@ test("parseRunResult - end markers only count for the command they belong to", (
   expect(parseRunResult("content_info:write_unixtime:1791913041")).toEqual("incomplete");
   expect(parseRunResult("")).toEqual("incomplete");
 });
+
+test("parseRunResult - snapraid-daemon's exit tags for commands without a summary", () => {
+  const probe = (...end: string[]) => lines("daemon:command:probe", "command:probe", "attr:/dev/sda:d1:power:standby", ...end);
+  expect(parseRunResult(probe("daemon:term:0", "daemon:end:1798673224"))).toEqual("ok");
+  expect(parseRunResult(probe("daemon:term:1"))).toEqual("error");
+  expect(parseRunResult(probe("daemon:signal:15"))).toEqual("aborted");
+  // Still running, or a log of the CLI without the daemon's tags
+  expect(parseRunResult(probe())).toEqual("incomplete");
+  // smart -d leaves out the array line, the daemon's exit code tells
+  expect(parseRunResult(lines("command:smart", "smart:/dev/sdh:d4", "daemon:term:0"))).toEqual("ok");
+  // A summary wins over the daemon's exit code (diff exits 2 for "differences found")
+  expect(parseRunResult(lines("command:diff", "summary:exit:diff", "daemon:term:2"))).toEqual("ok");
+});

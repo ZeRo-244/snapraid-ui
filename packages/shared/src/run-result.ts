@@ -16,7 +16,12 @@ export const parseRunResult = (log: string): RunResult => {
     // SnapRAID bails out on fatal errors before writing the summary
     if (/^msg:fatal:/m.test(log)) return "error";
     const finished = FINISHED_WITHOUT_SUMMARY[log.match(/^command:(\w+)/m)?.[1] ?? ""];
-    return finished?.test(log) ? "ok" : "incomplete";
+    if (finished?.test(log)) return "ok";
+    // snapraid-daemon's logs end with how SnapRAID ended: probe, up, down and smart -d write no summary
+    if (/^daemon:signal:/m.test(log)) return "aborted";
+    const term = log.match(/^daemon:term:(-?\d+)/m)?.[1];
+    if (term !== undefined) return term === "0" ? "ok" : "error";
+    return "incomplete";
   }
   if (exit === "ok" || exit === "warning") return exit;
   // diff and dup report what they found, finding something is no failure
