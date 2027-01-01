@@ -10,6 +10,7 @@ import { msg } from "@shared/i18n.ts";
 import { ReadAbortedError, reads } from "../reads/reads.ts";
 import { getApprovals, setApprovals } from "../snapraid/sync-approvals.ts";
 import type { Context } from "hono";
+import { parseRange, previewType, readHead, resolveDiskFile } from "../snapraid/file-preview.ts";
 
 // A read stopped by hand answers like this, the page then shows the result it had
 const readFailed = (c: Context, error: unknown) => {
@@ -246,6 +247,67 @@ reports.post("/duplicates/delete", async (c) => {
     const { data } = await parseSnapRaidConfig(configPath);
     const changed = changedPaths(await getEngine().readDiff(configPath));
     return c.json(await deleteDuplicates(files, { dataDisks: data, changed }));
+  } catch (error) {
+    return c.json({ error: String(error) }, 500);
+  }
+});
+
+// The file a preview asks for: ?path=<config>&disk=<data disk>&file=<path on the disk>
+const previewTarget = async (c: Context) => {
+  const relativePath = c.req.query("path");
+  const disk = c.req.query("disk");
+  const file = c.req.query("file");
+  if (!relativePath || !disk || !file) return { error: "Missing path, disk or file", status: 400 as const };
+  const { data } = await parseSnapRaidConfig(resolveFromBase(relativePath));
+  const root = data[disk];
+  if (!root) return { error: `Unknown disk ${disk}`, status: 404 as const };
+  const full = await resolveDiskFile(root, file);
+  if (!full) return { error: "No such file on the disk", status: 404 as const };
+  const head = await readHead(full);
+  return { full, file, type: previewType(file, head), size: Bun.file(full).size };
+};
+
+// GET /api/snapraid/file/info - What a file of the array is, for its preview: { kind, mime, size }
+reports.get("/file/info", async (c) => {
+  try {
+    const target = await previewTarget(c);
+    if ("error" in target) return c.json({ error: target.error }, target.status);
+    return c.json({ ...target.type, size: target.size });
+  } catch (error) {
+    return c.json({ error: String(error) }, 500);
+  }
+});
+
+// GET /api/snapraid/file - A file of the array for its preview, read-only, in ranges (Range header);
+// only images, videos, audio and text, sandboxed so an SVG or HTML file can't run anything here
+reports.get("/file", async (c) => {
+  try {
+    const target = await previewTarget(c);
+    if ("error" in target) return c.json({ error: target.error }, target.status);
+    if (target.type.kind === "none") return c.json({ error: "No preview for this type of file" }, 415);
+    const name = target.file.replace(/^.*\//, "");
+    const headers: Record<string, string> = {
+      "Content-Type": target.type.mime,
+      "Accept-Ranges": "bytes",
+      "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(name)}`,
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
+      "Cache-Control": "private, max-age=300",
+    };
+    const range = parseRange(c.req.header("range"), target.size);
+    if (range === "invalid") {
+      return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${target.size}` } });
+    }
+    const file = Bun.file(target.full);
+    if (!range) return new Response(file, { headers: { ...headers, "Content-Length": String(target.size) } });
+    return new Response(file.slice(range.start, range.end + 1), {
+      status: 206,
+      headers: {
+        ...headers,
+        "Content-Range": `bytes ${range.start}-${range.end}/${target.size}`,
+        "Content-Length": String(range.end - range.start + 1),
+      },
+    });
   } catch (error) {
     return c.json({ error: String(error) }, 500);
   }

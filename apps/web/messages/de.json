@@ -1513,6 +1513,14 @@
     }
   ],
   "duplicates_open_changes": "Gelöschte Dateien anzeigen",
+  "finder_link_title": "Im Finder zeigen: {url}",
+  "finder_link_label": "Im Finder zeigen",
+  "preview_open": "Vorschau",
+  "preview_loading": "Datei wird gelesen…",
+  "preview_new_tab": "In neuem Tab öffnen",
+  "preview_none": "Für diese Art von Datei gibt es keine Vorschau.",
+  "preview_unsupported_format": "Dieser Browser kann die Datei nicht anzeigen ({mime}). Im Finder oder mit einer anderen App öffnen.",
+  "preview_text_cut": "Zeigt die ersten {shown} von {size}.",
   "duplicates_skipped": [
     {
       "declarations": [

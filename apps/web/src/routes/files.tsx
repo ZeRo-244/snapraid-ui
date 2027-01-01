@@ -12,6 +12,8 @@ import {
   ShieldQuestion,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { FilePreview } from '../components/FilePreview'
+import { FinderLink } from '../components/FinderLink'
 import { ConfigBar } from '../components/ConfigBar'
 import { errorMessage, useFeedback } from '../components/Feedback'
 import { PageLayout } from '../components/PageLayout'
@@ -170,6 +172,8 @@ const FileTable = ({
           <TableRow key={`${file.disk}|${file.name}`}>
             <TableCell className="pl-5 font-mono text-[13px] break-all whitespace-normal">
               {showPath ? file.name : file.name.replace(/^.*\//, '')}
+              <FilePreview disk={file.disk} path={file.name} />
+              <FinderLink disk={file.disk} path={file.name} />
             </TableCell>
             <TableCell>
               {file.disk && <Badge variant="outline">{file.disk}</Badge>}

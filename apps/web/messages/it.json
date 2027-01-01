@@ -1428,6 +1428,14 @@
     }
   ],
   "duplicates_open_changes": "Mostra file eliminati",
+  "finder_link_title": "Mostra nel Finder: {url}",
+  "finder_link_label": "Mostra nel Finder",
+  "preview_open": "Anteprima",
+  "preview_loading": "Lettura del file…",
+  "preview_new_tab": "Apri in una nuova scheda",
+  "preview_none": "Nessuna anteprima per questo tipo di file.",
+  "preview_unsupported_format": "Questo browser non può mostrare il file ({mime}). Aprilo nel Finder o con un'altra app.",
+  "preview_text_cut": "Mostra i primi {shown} di {size}.",
   "duplicates_skipped": [
     {
       "declarations": [

@@ -1527,6 +1527,14 @@
     }
   ],
   "duplicates_open_changes": "Show deleted files",
+  "finder_link_title": "Show in Finder: {url}",
+  "finder_link_label": "Show in Finder",
+  "preview_open": "Preview",
+  "preview_loading": "Reading the file…",
+  "preview_new_tab": "Open in a new tab",
+  "preview_none": "No preview for this type of file.",
+  "preview_unsupported_format": "This browser can't show this file ({mime}). Open it in the Finder or with another app.",
+  "preview_text_cut": "Shows the first {shown} of {size}.",
   "duplicates_skipped": [
     {
       "declarations": [

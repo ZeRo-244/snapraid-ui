@@ -12,6 +12,8 @@ import {
 import { useId, useMemo, useState } from 'react'
 import { ConfigBar } from '../components/ConfigBar'
 import { errorMessage, useFeedback } from '../components/Feedback'
+import { FilePreview } from '../components/FilePreview'
+import { FinderLink } from '../components/FinderLink'
 import { PageLayout } from '../components/PageLayout'
 import { ReadState } from '../components/RunningReads'
 import { SegmentedControl } from '../components/SegmentedControl'
@@ -463,6 +465,8 @@ function GroupRow({
                   {copy.path}
                 </span>
               </label>
+              <FilePreview disk={copy.disk} path={copy.path} />
+              <FinderLink disk={copy.disk} path={copy.path} />
               {kept ? (
                 <Badge variant="success">{m.duplicates_keeps()}</Badge>
               ) : (

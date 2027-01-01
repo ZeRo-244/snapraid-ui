@@ -12,6 +12,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ConfigBar } from '../components/ConfigBar'
 import { errorMessage, useFeedback } from '../components/Feedback'
+import { FilePreview } from '../components/FilePreview'
+import { FinderLink } from '../components/FinderLink'
 import { PageLayout } from '../components/PageLayout'
 import { ReadState } from '../components/RunningReads'
 import { LoadingHint } from '../components/Skeleton'
@@ -513,6 +515,12 @@ function ChangesContent({
                         </TableCell>
                         <TableCell className="font-mono text-[13px] break-all whitespace-normal">
                           {file.path}
+                          {kind === 'changed' && (
+                            <>
+                              <FilePreview disk={file.disk} path={file.path} />
+                              <FinderLink disk={file.disk} path={file.path} />
+                            </>
+                          )}
                           {approvedKeys.has(file.key) && (
                             <Badge variant="success" className="ml-2 font-sans">
                               <ShieldCheck />
@@ -658,6 +666,12 @@ function ChangeList({
               <TableRow key={`${file.disk}|${file.path}`}>
                 <TableCell className="pl-5 font-mono text-[13px] break-all whitespace-normal">
                   {file.path}
+                  {kind === 'added' && (
+                    <>
+                      <FilePreview disk={file.disk} path={file.path} />
+                      <FinderLink disk={file.disk} path={file.path} />
+                    </>
+                  )}
                 </TableCell>
                 <TableCell>
                   {file.disk && <Badge variant="outline">{file.disk}</Badge>}

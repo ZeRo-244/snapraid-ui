@@ -733,3 +733,49 @@ export const setSyncApprovals = async (
   if (!response.ok) throw await apiError(response)
   return response.json()
 }
+
+export interface FilePreviewInfo {
+  kind: 'image' | 'video' | 'audio' | 'text' | 'none'
+  mime: string
+  size: number
+}
+
+const fileQuery = (configPath: string, disk: string, file: string) =>
+  new URLSearchParams({ path: configPath, disk, file }).toString()
+
+/**
+ * The address of a file of the array for its preview (img, video, audio); read-only, in ranges
+ */
+export const filePreviewUrl = (configPath: string, disk: string, file: string) =>
+  `${API_BASE}/snapraid/file?${fileQuery(configPath, disk, file)}`
+
+/**
+ * What a file of the array is: image, video, audio, text or nothing to preview
+ */
+export const getFilePreviewInfo = async (
+  configPath: string,
+  disk: string,
+  file: string,
+): Promise<FilePreviewInfo> => {
+  const response = await apiFetch(
+    `${API_BASE}/snapraid/file/info?${fileQuery(configPath, disk, file)}`,
+  )
+  if (!response.ok) throw await apiError(response)
+  return response.json()
+}
+
+/**
+ * The start of a text file, at most maxBytes; whether it was cut off
+ */
+export const getFileText = async (
+  configPath: string,
+  disk: string,
+  file: string,
+  maxBytes: number,
+): Promise<string> => {
+  const response = await apiFetch(filePreviewUrl(configPath, disk, file), {
+    headers: { Range: `bytes=0-${maxBytes - 1}` },
+  })
+  if (!response.ok) throw await apiError(response)
+  return new TextDecoder().decode(await response.arrayBuffer())
+}

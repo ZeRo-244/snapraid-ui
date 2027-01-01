@@ -36,6 +36,8 @@ import {
 import * as m from '../paraglide/messages'
 import { getLocale } from '../paraglide/runtime'
 import { useFeedback } from './Feedback'
+import { FilePreview } from './FilePreview'
+import { FinderLink } from './FinderLink'
 import { useDeleteLogAction } from './LogList'
 import { runDuration } from './LogListItem'
 import { LogRawView } from './LogRawView'
@@ -250,6 +252,8 @@ const BlockErrors = ({ errors }: { errors: ParsedLog['blockErrors'] }) => {
             <p className="truncate font-mono text-sm">
               <span className="text-muted-foreground">{file.disk}/</span>
               {file.file}
+              <FilePreview disk={file.disk} path={file.file} />
+              <FinderLink disk={file.disk} path={file.file} />
             </p>
             <p className="truncate text-xs text-muted-foreground">
               {file.text}
@@ -310,6 +314,12 @@ const ChangedFiles = ({ files }: { files: LogFileChange[] }) => {
               <>
                 <span className="text-muted-foreground"> → </span>
                 {file.to}
+              </>
+            )}
+            {file.kind !== 'removed' && (
+              <>
+                <FilePreview disk={file.disk} path={file.to ?? file.path} />
+                <FinderLink disk={file.disk} path={file.to ?? file.path} />
               </>
             )}
           </p>
