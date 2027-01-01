@@ -44,6 +44,7 @@ import { useJob } from '../hooks/useJob'
 import { useSelectedConfig } from '../hooks/useSelectedConfig'
 import { getCheckReport, SnapRaidBusyError } from '../lib/api/snapraid'
 import { getArrayHealth } from '../lib/array-health'
+import { disksToSpinDown } from '../lib/disk-power'
 import * as m from '../paraglide/messages'
 
 export const Route = createFileRoute('/')({
@@ -156,20 +157,41 @@ function Dashboard() {
   const handlePower = useCallback(
     (action: 'up' | 'down', disk?: string) => {
       if (!selectedConfig) return
+      // "Spin down all" leaves sleeping disks alone: the spin down would wake them first
+      const names = parsedConfig
+        ? [
+            ...Object.keys(parsedConfig.data),
+            ...parsedConfig.parity.map((parity) => parity.keyword),
+          ]
+        : []
+      const awake =
+        action === 'down' && !disk && names.length > 0
+          ? disksToSpinDown(names, probeReport?.disks)
+          : null
+      if (awake && awake.length === 0) {
+        toast.info(m.disks_all_asleep())
+        return
+      }
+      const disks = disk ? [disk] : (awake ?? [])
+      const label =
+        disk ??
+        (awake && awake.length < names.length
+          ? awake.join(', ')
+          : m.disks_all())
       diskPower.mutate(
-        { configPath: selectedConfig, action, disks: disk ? [disk] : [] },
+        { configPath: selectedConfig, action, disks },
         {
           onSuccess: () =>
             toast.success(
               action === 'up'
-                ? m.disks_spun_up({ disk: disk ?? m.disks_all() })
-                : m.disks_spun_down({ disk: disk ?? m.disks_all() }),
+                ? m.disks_spun_up({ disk: label })
+                : m.disks_spun_down({ disk: label }),
             ),
           onError: (error) => toast.error(errorMessage(error)),
         },
       )
     },
-    [selectedConfig, diskPower, toast],
+    [selectedConfig, diskPower, toast, parsedConfig, probeReport],
   )
   const { data: notificationSettings } = useNotificationSettings()
   const { smartCritical, smartWatch } = useMemo(() => {

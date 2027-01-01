@@ -1055,6 +1055,7 @@
   "disks_all": "alle Platten",
   "disks_spun_up": "Hochgefahren: {disk}",
   "disks_spun_down": "Heruntergefahren: {disk}",
+  "disks_all_asleep": "Alle Platten schlafen bereits",
   "setup_title": "SnapRAID einrichten",
   "setup_intro": "Starte mit deiner vorhandenen Konfiguration, oder lass SnapRAID UI eine für die ausgewählten Platten schreiben.",
   "setup_existing_title": "Ich habe schon eine snapraid.conf",

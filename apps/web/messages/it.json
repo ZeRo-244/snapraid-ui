@@ -1041,6 +1041,7 @@
   "disks_all": "tutti i dischi",
   "disks_spun_up": "Avviato: {disk}",
   "disks_spun_down": "Fermato: {disk}",
+  "disks_all_asleep": "Tutti i dischi sono già in standby",
   "setup_title": "Configura SnapRAID",
   "setup_intro": "Parti dalla configurazione che hai, o lascia che SnapRAID UI ne scriva una per i dischi che scegli.",
   "setup_existing_title": "Ho già uno snapraid.conf",

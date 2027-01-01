@@ -1069,6 +1069,7 @@
   "disks_all": "all disks",
   "disks_spun_up": "Spun up: {disk}",
   "disks_spun_down": "Spun down: {disk}",
+  "disks_all_asleep": "All disks are asleep already",
   "setup_title": "Set up SnapRAID",
   "setup_intro": "Start from the configuration you have, or let SnapRAID UI write one for the disks you pick.",
   "setup_existing_title": "I already have a snapraid.conf",
