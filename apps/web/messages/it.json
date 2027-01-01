@@ -1342,6 +1342,8 @@
   "changes_unapprove": "Ritira l'approvazione ({count})",
   "changes_approve_hint": "Un sync pianificato con un limite per i file eliminati o modificati non conta i file approvati. Il prossimo sync riuscito consuma le approvazioni.",
   "changes_approved_badge": "Approvato",
+  "changes_not_checked": "non ancora nell'ultimo controllo",
+  "changes_not_checked_hint": "Approvato per il prossimo sync; l'ultimo controllo è più vecchio dell'approvazione e quindi non elenca il file. Controlla di nuovo per vederlo tra le modifiche trovate.",
   "changes_approved_summary": "{count} file approvati per il prossimo sync: i limiti di un sync pianificato non li contano. Il prossimo sync riuscito consuma le approvazioni.",
   "changes_approved_toast": "{count} file approvati per il prossimo sync",
   "changes_unapproved_toast": "Approvazione ritirata per {count} file",

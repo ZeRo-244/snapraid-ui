@@ -1412,6 +1412,8 @@
   "changes_unapprove": "Withdraw approval ({count})",
   "changes_approve_hint": "A scheduled sync with a limit on deleted or changed files doesn't count approved files. The next successful sync uses the approvals up.",
   "changes_approved_badge": "Approved",
+  "changes_not_checked": "not in the last check yet",
+  "changes_not_checked_hint": "Approved for the next sync; the last check is older than the approval, so it doesn't list this file. Check again to see it among the found changes.",
   "changes_approved_summary": "{count} files approved for the next sync: a scheduled sync's limits don't count them. The next successful sync uses the approvals up.",
   "changes_approved_toast": "{count} files approved for the next sync",
   "changes_unapproved_toast": "Approval withdrawn for {count} files",

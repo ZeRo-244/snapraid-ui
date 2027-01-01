@@ -1398,6 +1398,8 @@
   "changes_unapprove": "Freigabe zurücknehmen ({count})",
   "changes_approve_hint": "Ein Zeitplan-Sync mit Grenze für gelöschte oder geänderte Dateien zählt freigegebene Dateien nicht. Der nächste erfolgreiche Sync verbraucht die Freigaben.",
   "changes_approved_badge": "Freigegeben",
+  "changes_not_checked": "noch nicht in der letzten Prüfung",
+  "changes_not_checked_hint": "Für den nächsten Sync freigegeben; die letzte Prüfung ist älter als die Freigabe und listet die Datei deshalb nicht. Erneut prüfen, um sie unter den gefundenen Änderungen zu sehen.",
   "changes_approved_summary": "{count} Dateien für den nächsten Sync freigegeben: die Grenzen eines Zeitplan-Syncs zählen sie nicht. Der nächste erfolgreiche Sync verbraucht die Freigaben.",
   "changes_approved_toast": "{count} Dateien für den nächsten Sync freigegeben",
   "changes_unapproved_toast": "Freigabe für {count} Dateien zurückgenommen",

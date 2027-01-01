@@ -7,6 +7,7 @@ export type RecoveryKind = 'deleted' | 'changed'
 
 export interface RecoverableFile extends RestoreFile {
   key: string
+  notChecked?: boolean // Approved for the next sync, but the last diff doesn't list it (it's older)
 }
 
 export const recoveryKey = (file: RestoreFile) => `${file.disk}\u0000${file.path}`
@@ -29,6 +30,32 @@ export const recoverableFiles = (
         (a, b) => a.disk.localeCompare(b.disk) || a.path.localeCompare(b.path),
       )
   return { deleted: of('removed'), changed: of('updated') }
+}
+
+/**
+ * The lists with every approval in them: an approved file the last diff doesn't list (deleted or
+ * changed after it, e.g. by a duplicate cleanup) is added, marked notChecked, so no approval waits
+ * unseen
+ */
+export const withApprovals = (
+  files: Record<RecoveryKind, RecoverableFile[]>,
+  approvals: ReadonlyArray<{ kind: RecoveryKind; disk: string; path: string }>,
+): Record<RecoveryKind, RecoverableFile[]> => {
+  const add = (kind: RecoveryKind) => {
+    const known = new Set(files[kind].map((file) => file.key))
+    const extra = approvals
+      .filter((approval) => approval.kind === kind)
+      .map((approval) => {
+        const restore = { disk: approval.disk, path: approval.path }
+        return { ...restore, key: recoveryKey(restore), notChecked: true }
+      })
+      .filter((file) => !known.has(file.key))
+    if (extra.length === 0) return files[kind]
+    return [...files[kind], ...extra].sort(
+      (a, b) => a.disk.localeCompare(b.disk) || a.path.localeCompare(b.path),
+    )
+  }
+  return { deleted: add('deleted'), changed: add('changed') }
 }
 
 export const matchesSearch = (file: RestoreFile, search: string) => {

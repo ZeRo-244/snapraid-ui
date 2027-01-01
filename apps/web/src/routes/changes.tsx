@@ -53,13 +53,14 @@ import {
 import {
   type ChangeEntry,
   folderTotals,
-  MAX_RESTORE,
   matchesChange,
   matchesSearch,
+  MAX_RESTORE,
   otherChanges,
-  type RecoveryKind,
   recoverableFiles,
   recoveryKey,
+  type RecoveryKind,
+  withApprovals,
 } from '../lib/recovery'
 import { cn, formatBytes, formatRelativeTime } from '../lib/utils'
 import * as m from '../paraglide/messages'
@@ -182,7 +183,10 @@ function ChangesContent({
   // Approved for the next sync: the sync guard doesn't count them
   const approvals = useSyncApprovals(configPath)
   const setApprovals = useSetSyncApprovals()
-  const all = useMemo(() => recoverableFiles(diff), [diff])
+  const all = useMemo(
+    () => withApprovals(recoverableFiles(diff), approvals.data ?? []),
+    [diff, approvals.data],
+  )
   const others = useMemo(() => otherChanges(diff), [diff])
   const files = useMemo(
     () => ({
@@ -525,6 +529,15 @@ function ChangesContent({
                             <Badge variant="success" className="ml-2 font-sans">
                               <ShieldCheck />
                               {m.changes_approved_badge()}
+                            </Badge>
+                          )}
+                          {file.notChecked && (
+                            <Badge
+                              variant="outline"
+                              className="ml-2 font-sans"
+                              title={m.changes_not_checked_hint()}
+                            >
+                              {m.changes_not_checked()}
                             </Badge>
                           )}
                         </TableCell>

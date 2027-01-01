@@ -5,6 +5,7 @@ import {
   matchesSearch,
   otherChanges,
   recoverableFiles,
+  withApprovals,
 } from '../recovery'
 
 const diff = (files: DiffReport['files']): DiffReport => ({
@@ -46,6 +47,37 @@ describe('recoverable files', () => {
     expect(matchesSearch(file, ' ')).toBe(true)
     expect(matchesSearch(file, 'd1')).toBe(true)
     expect(matchesSearch(file, 'd2')).toBe(false)
+  })
+})
+
+describe('withApprovals', () => {
+  const file = (disk: string, path: string) => ({
+    disk,
+    path,
+    key: `${disk}\u0000${path}`,
+  })
+
+  it('adds approvals the last diff does not list, marked, and keeps the rest', () => {
+    const lists = withApprovals(
+      { deleted: [file('d1', 'b.txt')], changed: [] },
+      [
+        { kind: 'deleted', disk: 'd1', path: 'b.txt' },
+        { kind: 'deleted', disk: 'd2', path: 'dup/a.jpg' },
+        { kind: 'deleted', disk: 'd1', path: 'a.txt' },
+        { kind: 'changed', disk: 'd4', path: 'x.db' },
+      ],
+    )
+    expect(lists.deleted.map((f) => [f.disk, f.path, !!f.notChecked])).toEqual([
+      ['d1', 'a.txt', true],
+      ['d1', 'b.txt', false],
+      ['d2', 'dup/a.jpg', true],
+    ])
+    expect(lists.changed.map((f) => f.path)).toEqual(['x.db'])
+  })
+
+  it('leaves the lists as they are without approvals', () => {
+    const lists = { deleted: [file('d1', 'b.txt')], changed: [] }
+    expect(withApprovals(lists, [])).toEqual(lists)
   })
 })
 
