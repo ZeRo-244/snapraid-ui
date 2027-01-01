@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import type { DiffReport } from "@shared/types.ts";
-import { changedPaths, deleteDuplicates, insideDisk, markGone } from "../duplicates.ts";
+import { deleteAudited, deletedFiles, dupGroups, insideDisk, markDeleted } from "../duplicates.ts";
+import { auditKey } from "../audit-files.ts";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
@@ -19,14 +20,6 @@ const diff = (files: DiffReport["files"]): DiffReport => ({
   rawOutput: "",
 });
 
-test("changedPaths - every path the diff reports, both sides of a move", () => {
-  expect(changedPaths(diff([
-      { status: "updated", disk: "d1", name: "a/changed.mkv" },
-      { status: "moved", disk: "d2", name: "old/b.mkv -> new/b.mkv" },
-      { status: "added", disk: "d1", name: "/c.txt" },
-    ]))).toEqual(new Set(["a/changed.mkv", "old/b.mkv", "new/b.mkv", "c.txt"]));
-});
-
 test("insideDisk - paths stay on their disk", () => {
   expect(insideDisk("/mnt/d1/", "movies/a.mkv")).toEqual("/mnt/d1/movies/a.mkv");
   expect(insideDisk("/mnt/d1", "/movies/a.mkv")).toEqual("/mnt/d1/movies/a.mkv");
@@ -35,86 +28,137 @@ test("insideDisk - paths stay on their disk", () => {
   expect(insideDisk("/mnt/d1", "")).toEqual(null);
 });
 
-test("deleteDuplicates - deletes safe copies, skips the rest with a reason", async () => {
+const emptyDup = (duplicates: Array<[string, string, string, string]>) => ({
+  duplicates: duplicates.map(([disk, name, originalDisk, originalName]) => ({ disk, name, originalDisk, originalName, size: 4 })),
+  totalDuplicates: duplicates.length,
+  totalSize: 0,
+  timestamp: "",
+  rawOutput: "",
+});
+
+test("dupGroups - files of the same content share a group, also along chains", () => {
+  const groupOf = dupGroups(emptyDup([
+    ["d2", "b", "d1", "a"],
+    ["d3", "c", "d2", "b"],
+    ["d1", "y", "d1", "x"],
+  ]));
+  expect(groupOf("d1", "a")).toEqual(groupOf("d3", "c"));
+  expect(groupOf("d2", "/b")).toEqual(groupOf("d1", "a"));
+  expect(groupOf("d1", "x")).toEqual(groupOf("d1", "y"));
+  expect(groupOf("d1", "x")).not.toEqual(groupOf("d1", "a"));
+  expect(groupOf("d1", "nothing")).toBeUndefined();
+});
+
+test("deleteAudited - deletes only what the search, the audit and a last stat vouch for", async () => {
   const base = await mkdtemp(join(tmpdir(), "snapraid-test-"));
   const d1 = join(base, "d1");
   const d2 = join(base, "d2");
   try {
-    await mkdir(join(d1, "movies"), { recursive: true });
-    await mkdir(join(d2, "backup"), { recursive: true });
-    const write = (path: string, text: string) => writeFile(path, text);
-    await write(join(d1, "movies", "a.mkv"), "aaaa");
-    await write(join(d2, "backup", "a.mkv"), "aaaa");
-    await write(join(d1, "movies", "b.mkv"), "bbbb");
-    await write(join(d2, "backup", "b.mkv"), "bbbbbb"); // Grew since the sync
-    await write(join(d1, "movies", "c.mkv"), "cccc");
-    await write(join(d2, "backup", "c.mkv"), "cccc");
-    await write(join(d1, "movies", "e.mkv"), "eeee");
-    await write(join(d2, "backup", "e.mkv"), "eeee");
-
-    const keepA = { keepDisk: "d1", keepPath: "movies/a.mkv", size: 4 };
-    const result = await deleteDuplicates(
-      [
-        { disk: "d2", path: "backup/a.mkv", ...keepA },
-        { disk: "d2", path: "backup/b.mkv", keepDisk: "d1", keepPath: "movies/b.mkv", size: 4 },
-        { disk: "d2", path: "backup/c.mkv", keepDisk: "d1", keepPath: "movies/c.mkv", size: 4 },
-        { disk: "d2", path: "backup/gone.mkv", ...keepA },
-        { disk: "d2", path: "../d1/movies/a.mkv", ...keepA },
-        { disk: "d9", path: "x.mkv", ...keepA },
-        // Each would delete the copy the other keeps: neither goes
-        { disk: "d2", path: "backup/e.mkv", keepDisk: "d1", keepPath: "movies/e.mkv", size: 4 },
-        { disk: "d1", path: "movies/e.mkv", keepDisk: "d2", keepPath: "backup/e.mkv", size: 4 },
-      ],
-      { dataDisks: { d1: `${d1}/`, d2 }, changed: new Set(["movies/c.mkv"]) },
-    );
-
-    expect(result.deleted.map((file) => file.path)).toEqual(["backup/a.mkv"]);
-    expect(result.skipped.map(({ path, reason }) => [path, reason])).toEqual([
-      ["backup/b.mkv", "size_differs"],
-      ["backup/c.mkv", "changed_since_sync"],
-      ["backup/gone.mkv", "missing"],
-      ["../d1/movies/a.mkv", "outside_disk"],
-      ["x.mkv", "unknown_disk"],
-      ["backup/e.mkv", "kept_copy_deleted"],
-      ["movies/e.mkv", "kept_copy_deleted"],
-    ]);
-    // The copies that stay are all there
-    for (const path of ["movies/a.mkv", "movies/b.mkv", "movies/c.mkv", "movies/e.mkv"]) {
-      expect((await stat(join(d1, path))).isFile()).toEqual(true);
+    await mkdir(d1);
+    await mkdir(d2);
+    for (const name of ["a", "b", "c", "e", "f", "g"]) {
+      await writeFile(join(d1, name), "same");
+      await writeFile(join(d2, name), "same");
     }
-    expect(await stat(join(d2, "backup", "a.mkv")).catch(() => null)).toEqual(null);
+    await writeFile(join(d2, "h"), "same!"); // Grew
+    const auditedSince = Date.now() + 60_000; // Nothing was written after the audit
+    const pair = (name: string) => ({ disk: "d2", path: name, keepDisk: "d1", keepPath: name, size: 4 });
+    const groupOf = dupGroups(emptyDup([
+      ["d2", "a", "d1", "a"], ["d2", "b", "d1", "b"], ["d2", "c", "d1", "c"],
+      ["d2", "e", "d1", "e"], ["d2", "g", "d1", "g"], ["d2", "h", "d1", "a"],
+      ["d2", "none", "d2", "a"],
+    ]));
+    const failed = new Map([
+      [auditKey("d2", "b"), "content_differs" as const],
+      [auditKey("d1", "c"), "changed_since_sync" as const], // The copy that stays
+    ]);
+    const result = await deleteAudited(
+      [
+        pair("a"),
+        pair("b"),
+        pair("c"),
+        pair("f"), // Not grouped by the fresh search
+        { disk: "d2", path: "gone", keepDisk: "d1", keepPath: "a", size: 4 },
+        { disk: "d2", path: "h", keepDisk: "d1", keepPath: "a", size: 4 },
+        { disk: "d9", path: "x", keepDisk: "d1", keepPath: "a", size: 4 },
+        { disk: "d2", path: "../d1/a", keepDisk: "d1", keepPath: "a", size: 4 },
+        { disk: "d2", path: "g", keepDisk: "", keepPath: "", size: 4 }, // No copy stays
+      ],
+      { dataDisks: { d1, d2 }, groupOf, failed, auditedSince },
+    );
+    expect(result.deleted.map((file) => file.path)).toEqual(["a", "g"]);
+    expect(result.skipped.map(({ path, reason }) => [path, reason])).toEqual([
+      ["b", "content_differs"],
+      ["c", "changed_since_sync"],
+      ["f", "not_duplicate"],
+      ["gone", "not_duplicate"],
+      ["h", "size_differs"],
+      ["x", "unknown_disk"],
+      ["../d1/a", "outside_disk"],
+    ]);
+    expect((await stat(join(d1, "a"))).isFile()).toEqual(true);
+    expect(await stat(join(d2, "a")).catch(() => null)).toEqual(null);
   } finally {
     await rm(base, { recursive: true });
   }
 });
 
-test("markGone - copies no longer on their disk are marked, unknown disks stay", async () => {
-  const d1 = await mkdtemp(join(tmpdir(), "snapraid-test-"));
+test("deleteAudited - a file written after the audit started is left alone", async () => {
+  const base = await mkdtemp(join(tmpdir(), "snapraid-test-"));
   try {
-    await writeFile(join(d1, "a.mkv"), "aaaa");
-    const dup = (name: string, originalName: string, disk = "d1") => ({
-      disk,
-      name,
-      originalDisk: "d1",
-      originalName,
-      size: 4,
-    });
-    const result = await markGone(
+    await mkdir(join(base, "d1"));
+    await writeFile(join(base, "d1", "a"), "same");
+    await writeFile(join(base, "d1", "b"), "same");
+    const result = await deleteAudited(
+      [{ disk: "d1", path: "b", keepDisk: "d1", keepPath: "a", size: 4 }],
       {
-        duplicates: [dup("gone.mkv", "a.mkv"), dup("a.mkv", "deleted.mkv"), dup("x.mkv", "a.mkv", "d9")],
-        totalDuplicates: 3,
-        totalSize: 12,
-        timestamp: "",
-        rawOutput: "",
+        dataDisks: { d1: join(base, "d1") },
+        groupOf: dupGroups(emptyDup([["d1", "b", "d1", "a"]])),
+        failed: new Map(),
+        auditedSince: Date.now() - 60_000, // The files are newer than the audit
       },
-      { d1 },
     );
-    expect(result.duplicates).toEqual([
-      { ...dup("gone.mkv", "a.mkv"), gone: true },
-      { ...dup("a.mkv", "deleted.mkv"), originalGone: true },
-      dup("x.mkv", "a.mkv", "d9"),
-    ]);
+    expect(result.skipped.map(({ reason }) => reason)).toEqual(["changed_since_sync"]);
   } finally {
-    await rm(d1, { recursive: true });
+    await rm(base, { recursive: true });
   }
 });
+
+test("markDeleted - copies deleted since the last sync are marked from approvals and the last diff", () => {
+  const dup = (disk: string, name: string, originalDisk: string, originalName: string) => ({
+    disk, name, originalDisk, originalName, size: 4,
+  });
+  const deleted = deletedFiles(
+    [
+      { kind: "deleted", disk: "d2", path: "backup/a.mkv" },
+      { kind: "changed", disk: "d1", path: "movies/b.mkv" }, // A change, not a deletion
+    ],
+    {
+      files: [
+        { status: "removed", name: "/old/c.mkv", disk: "d1" },
+        { status: "updated", name: "movies/b.mkv", disk: "d1" },
+      ],
+      totalFiles: 2, equalFiles: 0, newFiles: 0, modifiedFiles: 1, deletedFiles: 1,
+      movedFiles: 0, copiedFiles: 0, restoredFiles: 0, timestamp: "", rawOutput: "",
+    },
+  );
+  const result = markDeleted(
+    {
+      duplicates: [
+        { ...dup("d2", "backup/a.mkv", "d1", "movies/a.mkv"), gone: true },
+        dup("d1", "movies/b.mkv", "d2", "backup/b.mkv"),
+        dup("d3", "x/c.mkv", "d1", "old/c.mkv"),
+      ],
+      totalDuplicates: 3, totalSize: 12, timestamp: "", rawOutput: "",
+    },
+    deleted,
+  );
+  expect(result.duplicates.map((file) => [file.name, !!file.gone, !!file.originalGone])).toEqual([
+    ["backup/a.mkv", true, false],
+    ["movies/b.mkv", false, false],
+    ["x/c.mkv", false, true],
+  ]);
+  // Old marks from elsewhere don't stay
+  expect(markDeleted({ duplicates: [{ ...dup("d1", "a", "d1", "b"), gone: true }], totalDuplicates: 1, totalSize: 4, timestamp: "", rawOutput: "" }, new Set()).duplicates[0].gone).toBeUndefined();
+});
+

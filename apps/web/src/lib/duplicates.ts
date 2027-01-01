@@ -12,6 +12,7 @@ export interface DuplicateGroup {
   size: number // Of each copy
   copies: DuplicateCopy[]
   wasted: number // What deleting all but one copy frees
+  deleted: DuplicateCopy[] // Copies deleted since the last sync, shown only on request, never deleted again
 }
 
 // Which copy stays: the one found first, or the one with the shortest path
@@ -21,8 +22,9 @@ const keyOf = (disk: string, path: string) => `${disk}\u0000${path}`
 
 /**
  * Group dup's report by content. Each duplicate names an earlier file with the same content,
- * followed to the first one; copies no longer on their disk are left out, and so are groups
- * with a single copy left.
+ * followed to the first one; copies deleted since the last sync go to `deleted` (never kept or
+ * deleted). Groups with a single copy left are only kept when copies of them were deleted
+ * (`isCandidate` tells the ones with something to clean up).
  */
 export const duplicateGroups = (
   files: DuplicateFile[] | undefined,
@@ -60,14 +62,26 @@ export const duplicateGroups = (
   const groups = new Map<string, DuplicateGroup>()
   for (const copy of copies.values()) {
     const id = root(copy.key)
-    const group = groups.get(id) ?? { id, size: 0, copies: [], wasted: 0 }
+    const group = groups.get(id) ?? {
+      id,
+      size: 0,
+      copies: [],
+      wasted: 0,
+      deleted: [],
+    }
     groups.set(id, group)
     group.size = Math.max(group.size, sizes.get(copy.key) ?? 0)
-    if (!copy.gone)
-      group.copies.push({ disk: copy.disk, path: copy.path, key: copy.key })
+    const entry = { disk: copy.disk, path: copy.path, key: copy.key }
+    if (copy.gone) group.deleted.push(entry)
+    else group.copies.push(entry)
   }
   return [...groups.values()]
-    .filter((group) => group.copies.length > 1)
+    // Cleanup candidates have two copies left; one left with deleted ones is shown on request
+    .filter(
+      (group) =>
+        group.copies.length > 1 ||
+        (group.copies.length === 1 && group.deleted.length > 0),
+    )
     .map((group) => {
       // The first one found leads, the others by disk and path
       const sorted = group.copies.sort(
@@ -80,9 +94,27 @@ export const duplicateGroups = (
         ...group,
         copies: sorted,
         wasted: group.size * (sorted.length - 1),
+        deleted: group.deleted.sort(
+          (a, b) => a.disk.localeCompare(b.disk) || a.path.localeCompare(b.path),
+        ),
       }
     })
     .sort((a, b) => b.wasted - a.wasted || a.id.localeCompare(b.id))
+}
+
+/** A group with something to clean up: at least two copies still there */
+export const isCandidate = (group: DuplicateGroup) => group.copies.length > 1
+
+/**
+ * How many copies are left out because they were deleted since the last sync
+ */
+export const deletedCopies = (files: DuplicateFile[] | undefined): number => {
+  const keys = new Set<string>()
+  for (const file of files ?? []) {
+    if (file.gone) keys.add(keyOf(file.disk, file.name))
+    if (file.originalGone) keys.add(keyOf(file.originalDisk, file.originalName))
+  }
+  return keys.size
 }
 
 /**
@@ -109,30 +141,57 @@ export const keptCopy = (
 }
 
 /**
- * Every copy of the group but the one that stays
+ * Every copy of the group but the one that stays; with none staying (null), every copy
  */
 export const deletionsOf = (
   group: DuplicateGroup,
-  keep: DuplicateCopy,
+  keep: DuplicateCopy | null,
 ): DuplicateDeletion[] =>
   group.copies
-    .filter((copy) => copy.key !== keep.key)
+    .filter((copy) => copy.key !== keep?.key)
     .map((copy) => ({
       disk: copy.disk,
       path: copy.path,
-      keepDisk: keep.disk,
-      keepPath: keep.path,
+      keepDisk: keep?.disk ?? '',
+      keepPath: keep?.path ?? '',
       size: group.size,
     }))
 
-export const matchesGroup = (group: DuplicateGroup, search: string) => {
+export type CopyMatcher = (copy: { disk: string; path: string }) => boolean
+
+/**
+ * What the search field matches, case-insensitive: plain text anywhere in the path (or exactly the disk
+ * name); with * (any text, also across folders) or ? (one character) a pattern anywhere in
+ * "disk/path", e.g. "rsync_phone*jpg"
+ */
+export const copyMatcher = (search: string): CopyMatcher => {
   const needle = search.trim().toLowerCase()
-  return (
-    !needle ||
-    group.copies.some(
-      (copy) =>
-        copy.path.toLowerCase().includes(needle) ||
-        copy.disk.toLowerCase() === needle,
+  if (!needle) return () => true
+  if (/[*?]/.test(needle)) {
+    const pattern = new RegExp(
+      needle
+        .split('')
+        .map((char) =>
+          char === '*'
+            ? '.*'
+            : char === '?'
+              ? '.'
+              : char.replace(/[.+^${}()|[\]\\]/g, '\\$&'),
+        )
+        .join(''),
+      'i',
     )
-  )
+    return (copy) => pattern.test(`${copy.disk}/${copy.path}`)
+  }
+  return (copy) =>
+    copy.path.toLowerCase().includes(needle) ||
+    copy.disk.toLowerCase() === needle
+}
+
+export const matchesGroup = (
+  group: DuplicateGroup,
+  search: string | CopyMatcher,
+) => {
+  const matches = typeof search === 'string' ? copyMatcher(search) : search
+  return [...group.copies, ...group.deleted].some(matches)
 }

@@ -1,4 +1,5 @@
 import type { DuplicateDeletion, DuplicateSkip } from '@shared/types'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import {
   AlertTriangle,
@@ -9,8 +10,9 @@ import {
   Search,
   Trash2,
 } from 'lucide-react'
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ConfigBar } from '../components/ConfigBar'
+import { DuplicateCleanupDialog } from '../components/DuplicateCleanupDialog'
 import { errorMessage, useFeedback } from '../components/Feedback'
 import { FilePreview } from '../components/FilePreview'
 import { FinderLink } from '../components/FinderLink'
@@ -26,14 +28,23 @@ import { Checkbox } from '../components/ui/checkbox'
 import { Input } from '../components/ui/input'
 import { RadioGroup, RadioGroupItem } from '../components/ui/radio-group'
 import { useCheckRead, useLastRead, useLastRuns } from '../hooks/queries'
+import { queryKeys } from '../hooks/queries/keys'
 import { useJob } from '../hooks/useJob'
 import { useSelectedConfig } from '../hooks/useSelectedConfig'
-import { deleteDuplicates, ReadStoppedError } from '../lib/api/snapraid'
+import { useStoredText } from '../hooks/useStoredText'
 import {
+  getDuplicateCleanup,
+  ReadStoppedError,
+  startDuplicateCleanup,
+} from '../lib/api/snapraid'
+import {
+  copyMatcher,
+  deletedCopies,
+  deletionsOf,
   type DuplicateCopy,
   type DuplicateGroup,
-  deletionsOf,
   duplicateGroups,
+  isCandidate,
   type KeepRule,
   keptCopy,
   matchesGroup,
@@ -54,6 +65,8 @@ const SKIP_REASON: Record<DuplicateSkip['reason'], () => string> = {
   changed_since_sync: m.duplicates_reason_changed,
   missing: m.duplicates_reason_missing,
   size_differs: m.duplicates_reason_size,
+  content_differs: m.duplicates_reason_content,
+  not_duplicate: m.duplicates_reason_not_duplicate,
   kept_copy_deleted: m.duplicates_reason_kept,
   outside_disk: m.duplicates_reason_outside,
   unknown_disk: m.duplicates_reason_unknown_disk,
@@ -63,6 +76,7 @@ const SKIP_REASON: Record<DuplicateSkip['reason'], () => string> = {
 interface CleanupResult {
   deleted: DuplicateDeletion[]
   skipped: DuplicateSkip[]
+  approved?: number
 }
 
 function DuplicatesPage() {
@@ -133,7 +147,8 @@ function DuplicatesPage() {
             key={selectedConfig}
             configPath={selectedConfig}
             groups={duplicateGroups(result.duplicates)}
-            refetch={runCheck}
+            deletedCount={deletedCopies(result.duplicates)}
+            refetch={() => last.refetch()}
           />
         )}
       </ConfigBar>
@@ -144,38 +159,94 @@ function DuplicatesPage() {
 function DuplicatesContent({
   configPath,
   groups,
+  deletedCount,
   refetch,
 }: {
   configPath: string
   groups: DuplicateGroup[]
+  deletedCount: number
   refetch: () => void
 }) {
   const { confirm, toast } = useFeedback()
   const job = useJob()
   const [rule, setRule] = useState<KeepRule>('first')
-  const [prefer, setPrefer] = useState('')
-  const [search, setSearch] = useState('')
-  // Copies picked by hand win over the rule, by group
+  // Remembered in the browser, still there after leaving the page
+  const [prefer, setPrefer] = useStoredText('snapraid:duplicates-prefer')
+  const [search, setSearch] = useStoredText('snapraid:duplicates-search')
+  // Copies picked by hand win over the rule, by group; "" = none stays, every copy goes
   const [picked, setPicked] = useState<Map<string, string>>(new Map())
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [deleting, setDeleting] = useState(false)
   const [result, setResult] = useState<CleanupResult | null>(null)
+  const queryClient = useQueryClient()
+  // The cleanup runs on the server; followed here while it runs, also one started before the page opened
+  const cleanupQuery = useQuery({
+    queryKey: ['duplicate-cleanup'],
+    queryFn: getDuplicateCleanup,
+    refetchInterval: (query) =>
+      query.state.data && query.state.data.phase !== 'done' ? 1000 : false,
+  })
+  const cleanup = cleanupQuery.data
+  const cleanupRunning = !!cleanup && cleanup.phase !== 'done'
+  const [followed, setFollowed] = useState<number | null>(null)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const handled = useRef<number | null>(null)
+  useEffect(() => {
+    if (cleanup && cleanup.phase !== 'done' && followed === null) {
+      setFollowed(cleanup.id)
+      setDialogOpen(true)
+    }
+  }, [cleanup, followed])
+  useEffect(() => {
+    if (
+      !cleanup ||
+      cleanup.id !== followed ||
+      cleanup.phase !== 'done' ||
+      handled.current === cleanup.id
+    )
+      return
+    handled.current = cleanup.id
+    setResult({
+      deleted: cleanup.deleted,
+      skipped: cleanup.skipped,
+      approved: cleanup.approved,
+    })
+    setSelected(new Set())
+    setPicked(new Map())
+    // They show as approved on the Changes page, and drop out of the groups here
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.syncApprovals(configPath),
+    })
+    refetch()
+  }, [cleanup, followed, configPath, queryClient, refetch])
+  // Copies deleted since the last sync (approved for the next one, or removed in the last diff)
+  const [hideDeleted, setHideDeleted] = useState(true)
 
-  const keepOf = (group: DuplicateGroup): DuplicateCopy =>
-    group.copies.find((copy) => copy.key === picked.get(group.id)) ??
-    keptCopy(group, rule, prefer)
+  const keepOf = (group: DuplicateGroup): DuplicateCopy | null =>
+    picked.get(group.id) === ''
+      ? null
+      : (group.copies.find((copy) => copy.key === picked.get(group.id)) ??
+        keptCopy(group, rule, prefer))
 
-  const visible = useMemo(
-    () => groups.filter((group) => matchesGroup(group, search)),
-    [groups, search],
-  )
-  const chosen = groups.filter((group) => selected.has(group.id))
+  // Only groups with something to clean up, unless deleted copies are shown too
+  const candidates = useMemo(() => groups.filter(isCandidate), [groups])
+  const shown = hideDeleted ? candidates : groups
+  const visible = useMemo(() => {
+    const matches = copyMatcher(search)
+    return shown.filter((group) => matchesGroup(group, matches))
+  }, [shown, search])
+  const chosen = candidates.filter((group) => selected.has(group.id))
   const deletions = chosen.flatMap((group) => deletionsOf(group, keepOf(group)))
   const freed = deletions.reduce((sum, file) => sum + file.size, 0)
-  const totalCopies = groups.reduce((sum, g) => sum + g.copies.length - 1, 0)
-  const totalWasted = groups.reduce((sum, g) => sum + g.wasted, 0)
+  const totalCopies = candidates.reduce(
+    (sum, g) => sum + g.copies.length - 1,
+    0,
+  )
+  const totalWasted = candidates.reduce((sum, g) => sum + g.wasted, 0)
+  const visibleCandidates = visible.filter(isCandidate)
   const allVisibleSelected =
-    visible.length > 0 && visible.every((group) => selected.has(group.id))
+    visibleCandidates.length > 0 &&
+    visibleCandidates.every((group) => selected.has(group.id))
 
   const toggle = (id: string, checked: boolean) =>
     setSelected((prev) => {
@@ -187,7 +258,7 @@ function DuplicatesContent({
   const toggleVisible = (checked: boolean) =>
     setSelected((prev) => {
       const next = new Set(prev)
-      for (const group of visible) {
+      for (const group of visibleCandidates) {
         if (checked) next.add(group.id)
         else next.delete(group.id)
       }
@@ -199,22 +270,31 @@ function DuplicatesContent({
       toast.error(m.duplicates_too_many({ max: String(MAX_DELETIONS) }))
       return
     }
+    // Groups where no copy stays lose their content for good after the next sync
+    const noneStays = chosen.filter((group) => !keepOf(group)).length
     const confirmed = await confirm({
       title: m.duplicates_confirm_title(),
-      message: m.duplicates_confirm({
-        count: String(deletions.length),
-        size: formatBytes(freed),
-      }),
+      message: [
+        m.duplicates_confirm({
+          count: String(deletions.length),
+          size: formatBytes(freed),
+        }),
+        noneStays > 0 &&
+          m.duplicates_confirm_none_stays({ count: String(noneStays) }),
+      ]
+        .filter(Boolean)
+        .join(' '),
       confirmLabel: m.duplicates_delete({ count: String(deletions.length) }),
       danger: true,
     })
     if (!confirmed) return
     setDeleting(true)
     try {
-      setResult(await deleteDuplicates(configPath, deletions))
-      setSelected(new Set())
-      setPicked(new Map())
-      refetch()
+      const started = await startDuplicateCleanup(configPath, deletions)
+      queryClient.setQueryData(['duplicate-cleanup'], started)
+      setResult(null)
+      setFollowed(started.id)
+      setDialogOpen(true)
     } catch (error) {
       toast.error(errorMessage(error))
     } finally {
@@ -236,6 +316,7 @@ function DuplicatesContent({
                 count: String(result.deleted.length),
                 size: formatBytes(deletedBytes),
               })}
+              {(result.approved ?? 0) > 0 && ` ${m.duplicates_approved()}`}
             </span>
             <Button asChild variant="outline" size="sm">
               <Link to="/changes" search={{ tab: 'deleted' }}>
@@ -282,12 +363,17 @@ function DuplicatesContent({
           <Card className="gap-1 px-5 py-4">
             <p className="font-medium">
               {m.duplicates_summary({
-                groups: String(groups.length),
+                groups: String(candidates.length),
                 copies: String(totalCopies),
                 size: formatBytes(totalWasted),
               })}
             </p>
             <p className="text-sm text-muted-foreground">{m.dup_hint()}</p>
+            {hideDeleted && deletedCount > 0 && (
+              <p className="text-sm text-muted-foreground">
+                {m.duplicates_left_out({ count: String(deletedCount) })}
+              </p>
+            )}
           </Card>
 
           <Card className="gap-0 overflow-hidden py-0">
@@ -325,15 +411,24 @@ function DuplicatesContent({
                   placeholder={m.duplicates_prefer_placeholder()}
                 />
               </div>
-              <div className="relative w-full max-w-xs">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={m.recovery_search()}
-                  aria-label={m.recovery_search()}
-                  className="pl-8"
-                />
+              <div className="flex w-full max-w-xs flex-col gap-1.5">
+                <label
+                  htmlFor="duplicates-search"
+                  className="text-xs font-medium text-muted-foreground"
+                >
+                  {m.duplicates_search_short()}
+                </label>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="duplicates-search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder={m.duplicates_search()}
+                    title={m.duplicates_search_hint()}
+                    className="pl-8"
+                  />
+                </div>
               </div>
             </div>
 
@@ -345,6 +440,15 @@ function DuplicatesContent({
               />
               <label htmlFor="duplicates-select-all">
                 {m.duplicates_select_all()}
+              </label>
+              <Checkbox
+                id="duplicates-hide-deleted"
+                className="ml-auto"
+                checked={hideDeleted}
+                onCheckedChange={(value) => setHideDeleted(value === true)}
+              />
+              <label htmlFor="duplicates-hide-deleted">
+                {m.duplicates_hide_deleted()}
               </label>
             </div>
 
@@ -361,9 +465,10 @@ function DuplicatesContent({
                     group={group}
                     keep={keepOf(group)}
                     selected={selected.has(group.id)}
+                    showDeleted={!hideDeleted}
                     onSelect={(checked) => toggle(group.id, checked)}
                     onKeep={(key) =>
-                      setPicked((prev) => new Map(prev).set(group.id, key))
+                      setPicked((prev) => new Map(prev).set(group.id, key ?? ''))
                     }
                   />
                 ))
@@ -383,10 +488,20 @@ function DuplicatesContent({
                   size: formatBytes(freed),
                 })}
               </span>
+              {cleanupRunning && !dialogOpen && (
+                <Button variant="outline" onClick={() => setDialogOpen(true)}>
+                  {m.cleanup_show()}
+                </Button>
+              )}
               <Button
                 variant="destructive"
                 onClick={handleDelete}
-                disabled={deletions.length === 0 || deleting || job.isRunning}
+                disabled={
+                  deletions.length === 0 ||
+                  deleting ||
+                  cleanupRunning ||
+                  job.isRunning
+                }
               >
                 <Trash2 />
                 {m.duplicates_delete({ count: String(deletions.length) })}
@@ -395,6 +510,11 @@ function DuplicatesContent({
           </Card>
         </>
       )}
+      <DuplicateCleanupDialog
+        status={cleanup}
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+      />
     </>
   )
 }
@@ -403,16 +523,18 @@ function GroupRow({
   group,
   keep,
   selected,
+  showDeleted,
   onSelect,
   onKeep,
 }: {
   group: DuplicateGroup
-  keep: DuplicateCopy
+  keep: DuplicateCopy | null
   selected: boolean
+  showDeleted: boolean
   onSelect: (checked: boolean) => void
-  onKeep: (key: string) => void
+  onKeep: (key: string | null) => void
 }) {
-  const name = keep.path.replace(/^.*\//, '')
+  const name = (keep ?? group.copies[0]).path.replace(/^.*\//, '')
   const id = useId()
   return (
     <div
@@ -421,7 +543,8 @@ function GroupRow({
     >
       <div className="flex flex-wrap items-center gap-3">
         <Checkbox
-          checked={selected}
+          checked={selected && isCandidate(group)}
+          disabled={!isCandidate(group)}
           onCheckedChange={(value) => onSelect(value === true)}
           aria-label={m.duplicates_select_group({ name })}
         />
@@ -434,20 +557,27 @@ function GroupRow({
           })}
         </span>
       </div>
+      {!keep && (
+        <p className="mt-2 ml-7 text-sm text-destructive">
+          {m.duplicates_none_stays({ count: String(group.copies.length) })}
+        </p>
+      )}
       <RadioGroup
-        value={keep.key}
+        value={keep?.key ?? ''}
         onValueChange={onKeep}
         className="mt-2 gap-1.5 pl-7"
         aria-label={m.duplicates_keep_label({ name })}
       >
         {group.copies.map((copy, index) => {
-          const kept = copy.key === keep.key
+          const kept = copy.key === keep?.key
           return (
             <div key={copy.key} className="flex items-start gap-2.5 text-sm">
               <RadioGroupItem
                 id={`${id}-${index}`}
                 value={copy.key}
                 className="mt-0.5"
+                // Clicking the copy that stays again: none stays, every copy goes
+                onClick={() => kept && onKeep(null)}
               />
               <label
                 htmlFor={`${id}-${index}`}
@@ -478,6 +608,24 @@ function GroupRow({
           )
         })}
       </RadioGroup>
+      {showDeleted && group.deleted.length > 0 && (
+        <div className="mt-1.5 flex flex-col gap-1.5 pl-7">
+          {group.deleted.map((copy) => (
+            <div
+              key={copy.key}
+              className="flex items-start gap-2.5 pl-6 text-sm text-muted-foreground"
+            >
+              <Badge variant="outline" className="font-mono">
+                {copy.disk}
+              </Badge>
+              <span className="min-w-0 flex-1 font-mono text-[13px] break-all line-through">
+                {copy.path}
+              </span>
+              <Badge variant="secondary">{m.duplicates_deleted_badge()}</Badge>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

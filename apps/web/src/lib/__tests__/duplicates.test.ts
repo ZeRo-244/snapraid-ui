@@ -1,8 +1,11 @@
 import type { DuplicateFile } from '@shared/types'
 import { describe, expect, it } from 'vitest'
 import {
+  copyMatcher,
+  deletedCopies,
   deletionsOf,
   duplicateGroups,
+  isCandidate,
   keptCopy,
   matchesGroup,
 } from '../duplicates'
@@ -42,16 +45,26 @@ describe('duplicateGroups', () => {
     expect(groups[0].copies.map((c) => c.path)).toEqual(['a', 'b', 'c'])
   })
 
-  it('leaves out copies that are gone, and groups with one copy left', () => {
-    const groups = duplicateGroups([
+  it('keeps deleted copies aside; a group with one copy left shows only because of them', () => {
+    const files = [
       dup('d1', 'b', 'd1', 'a', 10, { gone: true }),
       dup('d1', 'y', 'd1', 'x', 10, { originalGone: true }),
       dup('d1', 'z', 'd1', 'x', 10, { originalGone: true }),
-    ])
+    ]
+    const groups = duplicateGroups(files)
     expect(groups.map((group) => group.copies.map((c) => c.path))).toEqual([
       ['y', 'z'],
+      ['a'],
     ])
-    expect(groups[0].wasted).toBe(10)
+    expect(groups.map((group) => group.deleted.map((c) => c.path))).toEqual([
+      ['x'],
+      ['b'],
+    ])
+    expect(groups.map(isCandidate)).toEqual([true, false])
+    expect(groups.map((group) => group.wasted)).toEqual([10, 0])
+    // The search finds a group by a deleted copy too
+    expect(matchesGroup(groups[1], 'b')).toBe(true)
+    expect(deletedCopies(files)).toBe(2)
   })
 })
 
@@ -99,5 +112,42 @@ describe('keptCopy and deletionsOf', () => {
     expect(matchesGroup(group, 'D2')).toBe(true)
     expect(matchesGroup(group, 'd')).toBe(false)
     expect(matchesGroup(group, '')).toBe(true)
+  })
+})
+
+describe('deletionsOf with no copy staying', () => {
+  it('deletes every copy, with an empty copy to keep', () => {
+    const [group] = duplicateGroups([dup('d1', 'b', 'd1', 'a', 5)])
+    expect(deletionsOf(group, null)).toEqual([
+      { disk: 'd1', path: 'a', keepDisk: '', keepPath: '', size: 5 },
+      { disk: 'd1', path: 'b', keepDisk: '', keepPath: '', size: 5 },
+    ])
+  })
+})
+
+describe('copyMatcher', () => {
+  const copy = (disk: string, path: string) => ({ disk, path })
+
+  it('matches plain text in the path, or the disk name', () => {
+    expect(copyMatcher('')(copy('d1', 'x'))).toBe(true)
+    expect(copyMatcher('CAMERA')(copy('d4', 'rsync_phone/DCIM/Camera/a.jpg'))).toBe(true)
+    expect(copyMatcher('d4')(copy('d4', 'x'))).toBe(true)
+    expect(copyMatcher('d4')(copy('d1', 'x'))).toBe(false)
+  })
+
+  it('takes * and ? as wildcards anywhere in disk/path', () => {
+    const matches = copyMatcher('rsync_phone*jpg')
+    expect(matches(copy('d4', 'rsync_phone/DCIM/Camera/IMG_1.JPG'))).toBe(true)
+    expect(matches(copy('d4', 'rsync_phone/DCIM/Camera/VID_1.mp4'))).toBe(false)
+    expect(matches(copy('d4', 'poco f1/DCIM/a.jpg'))).toBe(false)
+    expect(copyMatcher('d4/*.mp4')(copy('d4', 'a/b.mp4'))).toBe(true)
+    expect(copyMatcher('IMG_000?.jpg')(copy('d1', 'x/IMG_0007.jpg'))).toBe(true)
+    expect(copyMatcher('IMG_000?.jpg')(copy('d1', 'x/IMG_00077.jpg'))).toBe(false)
+  })
+
+  it('takes other characters literally', () => {
+    expect(copyMatcher('*(1).jpg')(copy('d1', 'a (1).jpg'))).toBe(true)
+    expect(copyMatcher('*(1).jpg')(copy('d1', 'a 1xjpg'))).toBe(false)
+    expect(copyMatcher('a+b*')(copy('d1', 'a+b.txt'))).toBe(true)
   })
 })

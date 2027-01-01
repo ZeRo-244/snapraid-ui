@@ -5,8 +5,8 @@ import type {
   DiffReport,
   DiskReplacement,
   DiskSelfTest,
+  DuplicateCleanupStatus,
   DuplicateDeletion,
-  DuplicateSkip,
   DupReport,
   FinishedJob,
   LastRead,
@@ -583,12 +583,13 @@ export const restoreFiles = async (
 }
 
 /**
- * Delete duplicates; each one only while it and the copy that stays are as at the last sync
+ * Start deleting duplicates in the background; each one only while it and the copy that stays are as
+ * at the last sync and the same byte for byte. Follow it with getDuplicateCleanup.
  */
-export const deleteDuplicates = async (
+export const startDuplicateCleanup = async (
   configPath: string,
   files: DuplicateDeletion[],
-): Promise<{ deleted: DuplicateDeletion[]; skipped: DuplicateSkip[] }> => {
+): Promise<DuplicateCleanupStatus> => {
   const response = await apiFetch(`${API_BASE}/snapraid/duplicates/delete`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -596,6 +597,29 @@ export const deleteDuplicates = async (
   })
   if (!response.ok) throw await apiError(response)
   return response.json()
+}
+
+/**
+ * The running duplicate cleanup, or the last one (null before the first)
+ */
+export const getDuplicateCleanup =
+  async (): Promise<DuplicateCleanupStatus | null> => {
+    const response = await apiFetch(
+      `${API_BASE}/snapraid/duplicates/delete/status`,
+    )
+    if (!response.ok) throw await apiError(response)
+    return response.json()
+  }
+
+/**
+ * Stop the running duplicate cleanup; what it deleted stays deleted
+ */
+export const cancelDuplicateCleanup = async (): Promise<void> => {
+  const response = await apiFetch(
+    `${API_BASE}/snapraid/duplicates/delete/cancel`,
+    { method: 'POST' },
+  )
+  if (!response.ok) throw await apiError(response)
 }
 
 /**

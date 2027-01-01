@@ -1386,6 +1386,7 @@
   "selftest_all_long_confirm": "Jede der {count} Platten liest ihre ganze Oberfläche (die größte {duration}). So lange bleiben sie wach und sind langsamer, ein Sync oder Scrub dauert länger. Starten?",
   "selftest_all_started": "Selbsttest auf {count} Platten gestartet",
   "server_error_too_many_duplicates": "Höchstens {max} Duplikate auf einmal, lösche sie in Teilen.",
+  "server_error_cleanup_running": "Es werden bereits Duplikate gelöscht; warten, bis das fertig ist, oder abbrechen.",
   "nav_changes": "Änderungen",
   "changes_title": "Änderungen seit dem letzten Sync",
   "changes_intro": "Was der nächste Sync übernehmen würde – und was die Parität noch im Stand des letzten Syncs hält. Gelöschte Dateien oder die frühere Version geänderter Dateien (auch von Ransomware verschlüsselte) lassen sich bis zum nächsten Sync zurückholen.",
@@ -1497,7 +1498,7 @@
   ],
   "duplicates_too_many": "Höchstens {max} Kopien auf einmal. Räume in Teilen auf.",
   "duplicates_confirm_title": "Duplikate löschen?",
-  "duplicates_confirm": "Löscht {count} Kopien ({size}); in jeder Gruppe bleibt die mit „Bleibt“ markierte Kopie. Eine Kopie wird nur gelöscht, solange sie und die bleibende seit dem letzten Sync unverändert sind. Bis zum nächsten Sync lassen sich gelöschte Kopien auf der Seite Änderungen zurückholen.",
+  "duplicates_confirm": "Löscht {count} Kopien ({size}); in jeder Gruppe bleibt die mit „Bleibt“ markierte Kopie. SnapRAID liest vorher jede beteiligte Kopie und vergleicht sie mit den Hashes des letzten Syncs; gelöscht werden nur Kopien, die genau wie beim Sync sind, samt ihrer bleibenden Kopie. Bis zum nächsten Sync lassen sich gelöschte Kopien auf der Seite Änderungen zurückholen.",
   "duplicates_deleted": [
     {
       "declarations": [
@@ -1515,6 +1516,30 @@
     }
   ],
   "duplicates_open_changes": "Gelöschte Dateien anzeigen",
+  "cleanup_title": "Duplikate werden gelöscht",
+  "duplicates_reason_not_duplicate": "sie und die bleibende Kopie sind keine Duplikate mehr (ein Sync seit der Suche), erneut prüfen",
+  "cleanup_eta": "noch etwa {minutes} min",
+  "cleanup_speed": "{speed} MB/s",
+  "cleanup_phase_audit": "SnapRAID liest jede beteiligte Kopie und vergleicht sie mit den Hashes des letzten Syncs.",
+  "cleanup_phase_dup": "Duplikate werden nochmals ermittelt…",
+  "cleanup_runs_on": "Gelöscht werden nur Kopien, die SnapRAID genau wie beim Sync vorfindet. Läuft weiter, wenn du das hier schließt.",
+  "cleanup_finished": "Fertig.",
+  "cleanup_copy_of": "Kopie {index} von {total}",
+  "cleanup_failed": "Das Aufräumen ist fehlgeschlagen: {error}",
+  "cleanup_cancelled": "Abgebrochen. Was bis dahin gelöscht wurde, bleibt gelöscht.",
+  "cleanup_result": "{deleted} Kopien gelöscht ({size}), {skipped} übersprungen.",
+  "cleanup_hide": "Ausblenden",
+  "cleanup_cancel": "Abbrechen",
+  "cleanup_cancelling": "Wird abgebrochen…",
+  "cleanup_show": "Fortschritt zeigen",
+  "duplicates_left_out": "{count} Kopien ausgelassen: seit dem letzten Sync gelöscht (für den nächsten Sync freigegeben oder in der letzten Prüfung entfernt).",
+  "duplicates_search": "z. B. rsync_phone*jpg",
+  "duplicates_search_hint": "Normaler Text: Teil des Pfads oder ein Plattenname. Mit * (beliebiger Text, auch über Ordner hinweg) und ? (ein Zeichen): ein Muster irgendwo in Platte/Pfad, z. B. rsync_phone*jpg.",
+  "duplicates_search_short": "Suche: * = beliebiger Text, ? = ein Zeichen",
+  "duplicates_none_stays": "Keine Kopie bleibt: alle {count} Kopien werden gelöscht. Bis zum nächsten Sync lassen sie sich aus der Parität zurückholen, danach ist der Inhalt weg. Auf eine Kopie klicken, um sie zu behalten.",
+  "duplicates_confirm_none_stays": "In {count} Gruppen bleibt keine Kopie: jede Kopie wird ohne bleibende Kopie gelöscht, und nach dem nächsten Sync ist dieser Inhalt endgültig weg.",
+  "duplicates_hide_deleted": "Seit dem letzten Sync gelöschte Kopien auslassen",
+  "duplicates_deleted_badge": "seit dem letzten Sync gelöscht",
   "finder_link_title": "Im Finder zeigen: {url}",
   "finder_link_label": "Im Finder zeigen",
   "preview_open": "Vorschau",
@@ -1523,6 +1548,7 @@
   "preview_none": "Für diese Art von Datei gibt es keine Vorschau.",
   "preview_unsupported_format": "Dieser Browser kann die Datei nicht anzeigen ({mime}). Im Finder oder mit einer anderen App öffnen.",
   "preview_text_cut": "Zeigt die ersten {shown} von {size}.",
+  "duplicates_approved": "Ihr Löschen ist für den nächsten Sync freigegeben, ein Limit für gelöschte Dateien hält ihn also nicht auf.",
   "duplicates_skipped": [
     {
       "declarations": [
@@ -1541,6 +1567,7 @@
   "duplicates_reason_changed": "sie oder die bleibende Kopie hat sich seit dem letzten Sync geändert, erst syncen",
   "duplicates_reason_missing": "sie oder die bleibende Kopie ist nicht mehr da",
   "duplicates_reason_size": "ihre Größe weicht vom letzten Sync ab",
+  "duplicates_reason_content": "sie oder die bleibende Kopie entspricht nicht mehr dem letzten Sync (SnapRAID fand einen Datenfehler), beide prüfen",
   "duplicates_reason_kept": "sie ist in einer anderen Gruppe die bleibende Kopie",
   "duplicates_reason_outside": "der Pfad liegt außerhalb der Datenplatte",
   "duplicates_reason_unknown_disk": "die Platte steht nicht in der Konfiguration",

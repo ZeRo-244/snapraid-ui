@@ -536,15 +536,38 @@ export interface DuplicateFile {
 export interface DuplicateDeletion {
   disk: string;
   path: string;            // Relative to the disk, as dup reports it
-  keepDisk: string;
+  keepDisk: string;        // keepDisk and keepPath both "": no copy stays, every copy of the content goes
   keepPath: string;
   size: number;            // Bytes, as dup reports it; both copies must still have it
+}
+
+// A duplicate cleanup running in the background, or the last one: a fresh duplicate search, SnapRAID's
+// audit of every copy involved (check -a), then deleting what passed
+export interface DuplicateCleanupStatus {
+  id: number;
+  configPath: string;
+  phase: 'dup' | 'audit' | 'deleting' | 'done';
+  audit?: JobProgress;      // SnapRAID's progress while it reads the copies
+  auditBytes: number;       // What the audit reads: every copy involved, also the ones that stay
+  total: number;            // Copies to delete
+  totalBytes: number;
+  index: number;            // Copies handled so far
+  doneBytes: number;        // Of the copies handled so far
+  current?: DuplicateDeletion;
+  currentBytes: number;     // Compared of the current copy
+  deleted: DuplicateDeletion[];
+  skipped: DuplicateSkip[];
+  approved: number;         // Deletions approved for the next sync
+  cancelled: boolean;
+  error?: string;
+  startedAt: string;
+  finishedAt?: string;
 }
 
 export interface DuplicateSkip {
   disk: string;
   path: string;
-  reason: 'changed_since_sync' | 'missing' | 'size_differs' | 'kept_copy_deleted' | 'outside_disk' | 'unknown_disk' | 'failed';
+  reason: 'changed_since_sync' | 'missing' | 'size_differs' | 'content_differs' | 'not_duplicate' | 'kept_copy_deleted' | 'outside_disk' | 'unknown_disk' | 'failed';
   error?: string;
 }
 

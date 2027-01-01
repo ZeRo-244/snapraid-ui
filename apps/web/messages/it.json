@@ -1330,6 +1330,7 @@
   "selftest_all_long_confirm": "Ognuno dei {count} dischi legge tutta la superficie (il più grande {duration}). Nel frattempo restano svegli e più lenti, un sync o scrub dura di più. Avviare?",
   "selftest_all_started": "Autotest avviato su {count} dischi",
   "server_error_too_many_duplicates": "Al massimo {max} duplicati alla volta, eliminali in più parti.",
+  "server_error_cleanup_running": "Si stanno già eliminando dei duplicati; attendi la fine o annulla.",
   "nav_changes": "Modifiche",
   "changes_title": "Modifiche dall'ultimo sync",
   "changes_intro": "Cosa registrerebbe il prossimo sync e cosa la parità conserva ancora com'era all'ultimo sync. Recupera i file eliminati o la versione precedente di quelli modificati – anche file cifrati da un ransomware – fino al prossimo sync.",
@@ -1412,7 +1413,7 @@
   ],
   "duplicates_too_many": "Al massimo {max} copie alla volta. Pulisci a più riprese.",
   "duplicates_confirm_title": "Eliminare i duplicati?",
-  "duplicates_confirm": "Elimina {count} copie ({size}); in ogni gruppo resta la copia segnata “Resta”. Una copia viene eliminata solo se lei e quella che resta sono invariate dall'ultimo sync. Fino al prossimo sync le copie eliminate si possono recuperare nella pagina Modifiche.",
+  "duplicates_confirm": "Elimina {count} copie ({size}); in ogni gruppo resta la copia segnata “Resta”. Prima SnapRAID legge ogni copia coinvolta e la confronta con gli hash dell'ultimo sync; vengono eliminate solo le copie esattamente come al sync, insieme alla loro copia che resta. Fino al prossimo sync le copie eliminate si possono recuperare nella pagina Modifiche.",
   "duplicates_deleted": [
     {
       "declarations": [
@@ -1430,6 +1431,30 @@
     }
   ],
   "duplicates_open_changes": "Mostra file eliminati",
+  "cleanup_title": "Eliminazione dei duplicati",
+  "duplicates_reason_not_duplicate": "lei e la copia che resta non sono più duplicati (un sync dopo la ricerca), controlla di nuovo",
+  "cleanup_eta": "circa {minutes} min rimanenti",
+  "cleanup_speed": "{speed} MB/s",
+  "cleanup_phase_audit": "SnapRAID legge ogni copia coinvolta e la confronta con gli hash dell'ultimo sync.",
+  "cleanup_phase_dup": "Nuova ricerca dei duplicati…",
+  "cleanup_runs_on": "Vengono eliminate solo le copie che SnapRAID trova esattamente come al sync. Continua anche se chiudi questa finestra.",
+  "cleanup_finished": "Fatto.",
+  "cleanup_copy_of": "Copia {index} di {total}",
+  "cleanup_failed": "La pulizia non è riuscita: {error}",
+  "cleanup_cancelled": "Annullato. Quanto eliminato fino a quel momento resta eliminato.",
+  "cleanup_result": "{deleted} copie eliminate ({size}), {skipped} saltate.",
+  "cleanup_hide": "Nascondi",
+  "cleanup_cancel": "Annulla",
+  "cleanup_cancelling": "Annullamento…",
+  "cleanup_show": "Mostra avanzamento",
+  "duplicates_left_out": "{count} copie escluse: eliminate dall'ultimo sync (approvate per il prossimo sync o rimosse nell'ultimo controllo).",
+  "duplicates_search": "ad es. rsync_phone*jpg",
+  "duplicates_search_hint": "Testo semplice: parte del percorso o il nome di un disco. Con * (qualsiasi testo, anche tra cartelle) e ? (un carattere): uno schema ovunque in disco/percorso, ad es. rsync_phone*jpg.",
+  "duplicates_search_short": "Cerca: * = qualsiasi testo, ? = un carattere",
+  "duplicates_none_stays": "Non resta nessuna copia: tutte le {count} copie verranno eliminate. Fino al prossimo sync si possono recuperare dalla parità, dopo il contenuto è perso. Fai clic su una copia per tenerla.",
+  "duplicates_confirm_none_stays": "In {count} gruppi non resta nessuna copia: ogni copia viene eliminata senza una copia che resti e dopo il prossimo sync quel contenuto è perso definitivamente.",
+  "duplicates_hide_deleted": "Escludi le copie eliminate dall'ultimo sync",
+  "duplicates_deleted_badge": "eliminata dall'ultimo sync",
   "finder_link_title": "Mostra nel Finder: {url}",
   "finder_link_label": "Mostra nel Finder",
   "preview_open": "Anteprima",
@@ -1438,6 +1463,7 @@
   "preview_none": "Nessuna anteprima per questo tipo di file.",
   "preview_unsupported_format": "Questo browser non può mostrare il file ({mime}). Aprilo nel Finder o con un'altra app.",
   "preview_text_cut": "Mostra i primi {shown} di {size}.",
+  "duplicates_approved": "La loro eliminazione è approvata per il prossimo sync, quindi un limite sui file eliminati non lo ferma.",
   "duplicates_skipped": [
     {
       "declarations": [
@@ -1456,6 +1482,7 @@
   "duplicates_reason_changed": "lei o la copia che resta è cambiata dall'ultimo sync, esegui prima un sync",
   "duplicates_reason_missing": "lei o la copia che resta non c'è più",
   "duplicates_reason_size": "la dimensione è diversa dall'ultimo sync",
+  "duplicates_reason_content": "lei o la copia che resta non corrisponde più all'ultimo sync (SnapRAID ha trovato un errore nei dati), controlla entrambe",
   "duplicates_reason_kept": "è la copia che resta in un altro gruppo",
   "duplicates_reason_outside": "il percorso esce dal disco dati",
   "duplicates_reason_unknown_disk": "il disco non è nella configurazione",

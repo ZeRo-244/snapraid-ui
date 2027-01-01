@@ -4,8 +4,10 @@ import { resolveFromBase } from "../config/config.ts";
 import { EngineBusyError, getEngine } from "../engine/engine.ts";
 import { createProtectedFiles, NotListedError } from "../snapraid/protected-files.ts";
 import { parseSnapRaidConfig } from "../config/config-parser.ts";
-import { changedPaths, deleteDuplicates, markGone, MAX_DUPLICATE_DELETIONS } from "../snapraid/duplicates.ts";
-import type { DuplicateDeletion } from "@shared/types.ts";
+import { deletedFiles, markDeleted, MAX_DUPLICATE_DELETIONS } from "../snapraid/duplicates.ts";
+import { CleanupRunningError, cleanups } from "../snapraid/duplicate-cleanup.ts";
+import { auditFiles } from "../snapraid/audit-files.ts";
+import type { DuplicateDeletion, DupReport } from "@shared/types.ts";
 import { msg } from "@shared/i18n.ts";
 import { ReadAbortedError, reads } from "../reads/reads.ts";
 import { getApprovals, setApprovals } from "../snapraid/sync-approvals.ts";
@@ -110,6 +112,14 @@ reports.get("/protected-files/check", async (c) => {
   }
 });
 
+// Copies deleted since the last sync, marked gone when a duplicate search is shown: deletions approved
+// for the next sync and what the last diff lists as removed. Worked out on each request, so a deletion
+// approved after the search counts at once; touches no disk.
+const withDeletedMarked = async (configPath: string, report: DupReport): Promise<DupReport> => {
+  const [approvals, diff] = await Promise.all([getApprovals(configPath), reads.last("diff", configPath)]);
+  return markDeleted(report, deletedFiles(approvals, diff?.result));
+};
+
 // GET /api/snapraid/dup - Duplicate files, from the hashes in the content file; copies deleted
 // since the last sync are marked gone
 reports.get("/dup", async (c) => {
@@ -124,13 +134,8 @@ reports.get("/dup", async (c) => {
   if (getEngine().currentJob()) return c.json({ error: msg("server_error_job_running"), busy: true }, 409);
 
   try {
-    // Which copies are gone belongs to the search: kept with it, its time counts, and showing the
-    // kept result later touches no disk
-    const result = await reads.track("dup", configPath, async (signal) => {
-      const report = await runner.runDup(configPath, signal);
-      return markGone(report, (await parseSnapRaidConfig(configPath)).data);
-    });
-    return c.json(result);
+    const result = await reads.track("dup", configPath, (signal) => runner.runDup(configPath, signal));
+    return c.json(await withDeletedMarked(configPath, result));
   } catch (error) {
     return readFailed(c, error);
   }
@@ -144,7 +149,8 @@ reports.get("/dup/last", async (c) => {
   const configPath = resolveFromBase(relativePath);
   try {
     const last = await reads.last("dup", configPath);
-    return c.json({ result: last?.result ?? null, durationMs: last?.durationMs ?? null, running: reads.runningFor("dup", configPath) });
+    const result = last?.result ? await withDeletedMarked(configPath, last.result) : null;
+    return c.json({ result, durationMs: last?.durationMs ?? null, running: reads.runningFor("dup", configPath) });
   } catch (error) {
     return c.json({ error: String(error) }, 500);
   }
@@ -219,8 +225,9 @@ reports.post("/reads/:id/abort", (c) =>
   reads.abort(c.req.param("id")) ? c.json({ ok: true }) : c.json({ error: msg("server_error_read_not_running") }, 404)
 );
 
-// POST /api/snapraid/duplicates/delete - Delete duplicates, each one only while it and the copy
-// that stays are as at the last sync: { configPath, files: DuplicateDeletion[] }
+// POST /api/snapraid/duplicates/delete - Start deleting duplicates in the background: a fresh duplicate
+// search, SnapRAID's audit of every copy involved, then each copy that passed (and its copy that stays)
+// is deleted: { configPath, files: DuplicateDeletion[] }
 reports.post("/duplicates/delete", async (c) => {
   const { configPath: relativePath, files } = await c.req.json<{ configPath?: string; files?: DuplicateDeletion[] }>();
   if (!relativePath || !Array.isArray(files) || files.length === 0) {
@@ -244,13 +251,32 @@ reports.post("/duplicates/delete", async (c) => {
 
   const configPath = resolveFromBase(relativePath);
   try {
-    const { data } = await parseSnapRaidConfig(configPath);
-    const changed = changedPaths(await getEngine().readDiff(configPath));
-    return c.json(await deleteDuplicates(files, { dataDisks: data, changed }));
+    // Runs in the background, the page follows it with /duplicates/delete/status
+    const status = cleanups.start(configPath, files, {
+      dataDisks: async () => (await parseSnapRaidConfig(configPath)).data,
+      // A fresh search: a sync since the page's search can have replaced a file; kept like any search
+      readDup: () => reads.track("dup", configPath, (signal) => runner.runDup(configPath, signal)),
+      abortDup: () => {
+        const running = reads.runningFor("dup", configPath);
+        if (running) reads.abort(running.id);
+      },
+      audit: (files, signal, onProgress) => auditFiles(configPath, files, signal, onProgress),
+      approve: (deleted) => setApprovals(configPath, "deleted", deleted, true).then(() => undefined),
+    });
+    return c.json(status, 202);
   } catch (error) {
+    if (error instanceof CleanupRunningError) return c.json({ error: msg("server_error_cleanup_running") }, 409);
     return c.json({ error: String(error) }, 500);
   }
 });
+
+// GET /api/snapraid/duplicates/delete/status - The running duplicate cleanup, or the last one (null: none yet)
+reports.get("/duplicates/delete/status", (c) => c.json(cleanups.status()));
+
+// POST /api/snapraid/duplicates/delete/cancel - Stop the running duplicate cleanup; deleted copies stay deleted
+reports.post("/duplicates/delete/cancel", (c) =>
+  cleanups.cancel() ? c.json({ ok: true }) : c.json({ error: "No duplicate cleanup is running" }, 404)
+);
 
 // The file a preview asks for: ?path=<config>&disk=<data disk>&file=<path on the disk>
 const previewTarget = async (c: Context) => {

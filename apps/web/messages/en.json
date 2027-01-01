@@ -1400,6 +1400,7 @@
   "selftest_all_long_confirm": "Each of the {count} disks reads its whole surface (the largest {duration}). Meanwhile they stay awake and run slower, a sync or scrub takes longer. Start?",
   "selftest_all_started": "Self-test started on {count} disks",
   "server_error_too_many_duplicates": "At most {max} duplicates at once, delete them in parts.",
+  "server_error_cleanup_running": "Duplicates are being deleted already; wait until that is done or cancel it.",
   "nav_changes": "Changes",
   "changes_title": "Changes since the last sync",
   "changes_intro": "What the next sync would record, and what parity still holds as it was at the last sync. Bring back deleted files or the earlier version of changed ones – also files ransomware encrypted – until the next sync.",
@@ -1511,7 +1512,7 @@
   ],
   "duplicates_too_many": "At most {max} copies at once. Clean up in parts.",
   "duplicates_confirm_title": "Delete duplicates?",
-  "duplicates_confirm": "Deletes {count} copies ({size}); in each group the copy marked “Stays” is kept. A copy is only deleted while it and the one that stays are unchanged since the last sync. Until the next sync, deleted copies can be brought back on the Changes page.",
+  "duplicates_confirm": "Deletes {count} copies ({size}); in each group the copy marked “Stays” is kept. SnapRAID first reads every copy involved and compares it with the hashes of the last sync; only copies exactly as synced are deleted, with their copy that stays. Until the next sync, deleted copies can be brought back on the Changes page.",
   "duplicates_deleted": [
     {
       "declarations": [
@@ -1529,6 +1530,30 @@
     }
   ],
   "duplicates_open_changes": "Show deleted files",
+  "cleanup_title": "Deleting duplicates",
+  "duplicates_reason_not_duplicate": "it and the copy that stays are no longer duplicates (a sync since the search), check again",
+  "cleanup_eta": "about {minutes} min left",
+  "cleanup_speed": "{speed} MB/s",
+  "cleanup_phase_audit": "SnapRAID reads every copy involved and compares it with the hashes of the last sync.",
+  "cleanup_phase_dup": "Looking up the duplicates once more…",
+  "cleanup_runs_on": "Only copies SnapRAID finds exactly as synced are deleted. It keeps running if you close this.",
+  "cleanup_finished": "Done.",
+  "cleanup_copy_of": "Copy {index} of {total}",
+  "cleanup_failed": "The cleanup failed: {error}",
+  "cleanup_cancelled": "Cancelled. What was deleted until then stays deleted.",
+  "cleanup_result": "{deleted} copies deleted ({size}), {skipped} skipped.",
+  "cleanup_hide": "Hide",
+  "cleanup_cancel": "Cancel",
+  "cleanup_cancelling": "Cancelling…",
+  "cleanup_show": "Show progress",
+  "duplicates_left_out": "{count} copies left out: deleted since the last sync (approved for the next sync, or removed in the last diff).",
+  "duplicates_search": "e.g. rsync_phone*jpg",
+  "duplicates_search_hint": "Plain text: part of the path, or a disk name. With * (any text, also across folders) and ? (one character): a pattern anywhere in disk/path, e.g. rsync_phone*jpg.",
+  "duplicates_search_short": "Search: * = any text, ? = one character",
+  "duplicates_none_stays": "No copy stays: all {count} copies will be deleted. Until the next sync they can still be brought back from parity, after it the content is gone. Click a copy to keep it.",
+  "duplicates_confirm_none_stays": "In {count} groups no copy stays: every copy is deleted without another copy to keep, and after the next sync that content is gone for good.",
+  "duplicates_hide_deleted": "Leave out copies deleted since the last sync",
+  "duplicates_deleted_badge": "deleted since the last sync",
   "finder_link_title": "Show in Finder: {url}",
   "finder_link_label": "Show in Finder",
   "preview_open": "Preview",
@@ -1537,6 +1562,7 @@
   "preview_none": "No preview for this type of file.",
   "preview_unsupported_format": "This browser can't show this file ({mime}). Open it in the Finder or with another app.",
   "preview_text_cut": "Shows the first {shown} of {size}.",
+  "duplicates_approved": "Their deletion is approved for the next sync, so a limit on deleted files doesn't stop it.",
   "duplicates_skipped": [
     {
       "declarations": [
@@ -1555,6 +1581,7 @@
   "duplicates_reason_changed": "it or the copy that stays changed since the last sync, run a sync first",
   "duplicates_reason_missing": "it or the copy that stays is no longer there",
   "duplicates_reason_size": "its size differs from the last sync",
+  "duplicates_reason_content": "it or the copy that stays no longer matches the last sync (SnapRAID found a data error), check both",
   "duplicates_reason_kept": "it is the copy that stays in another group",
   "duplicates_reason_outside": "the path leaves the data disk",
   "duplicates_reason_unknown_disk": "the disk is not in the config",
