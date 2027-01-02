@@ -1330,6 +1330,7 @@
   "selftest_all_long_confirm": "Ognuno dei {count} dischi legge tutta la superficie (il più grande {duration}). Nel frattempo restano svegli e più lenti, un sync o scrub dura di più. Avviare?",
   "selftest_all_started": "Autotest avviato su {count} dischi",
   "server_error_too_many_duplicates": "Al massimo {max} duplicati alla volta, eliminali in più parti.",
+  "server_error_too_many_approvals": "{count} file sono già approvati per il prossimo sync; questa pulizia ne aggiungerebbe {adding}, più dei {max} che un array può avere. Prima esegui un sync (consuma le approvazioni), poi pulisci.",
   "server_error_cleanup_running": "Si stanno già eliminando dei duplicati; attendi la fine o annulla.",
   "nav_changes": "Modifiche",
   "changes_title": "Modifiche dall'ultimo sync",

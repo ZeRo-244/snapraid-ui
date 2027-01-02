@@ -1400,6 +1400,7 @@
   "selftest_all_long_confirm": "Each of the {count} disks reads its whole surface (the largest {duration}). Meanwhile they stay awake and run slower, a sync or scrub takes longer. Start?",
   "selftest_all_started": "Self-test started on {count} disks",
   "server_error_too_many_duplicates": "At most {max} duplicates at once, delete them in parts.",
+  "server_error_too_many_approvals": "{count} files are approved for the next sync already; this cleanup would add {adding}, more than the {max} an array can have. Run a sync first (it uses the approvals up), then clean up.",
   "server_error_cleanup_running": "Duplicates are being deleted already; wait until that is done or cancel it.",
   "nav_changes": "Changes",
   "changes_title": "Changes since the last sync",

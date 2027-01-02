@@ -13,7 +13,7 @@ import { lastSyncOf } from "./snapraid.ts";
 import type { DuplicateDeletion, DupReport } from "@shared/types.ts";
 import { msg } from "@shared/i18n.ts";
 import { ReadAbortedError, reads } from "../reads/reads.ts";
-import { getApprovals, setApprovals } from "../snapraid/sync-approvals.ts";
+import { getApprovals, MAX_APPROVALS, newApprovalCount, setApprovals } from "../snapraid/sync-approvals.ts";
 import type { Context } from "hono";
 import { parseRange, previewType, readHead, resolveDiskFile } from "../snapraid/file-preview.ts";
 
@@ -253,6 +253,19 @@ reports.post("/duplicates/delete", async (c) => {
   }
 
   const configPath = resolveFromBase(relativePath);
+  // Every deleted copy becomes an approval until the next sync: refuse up front when they wouldn't fit,
+  // rather than deleting and then failing to approve (the guard would stop the next sync)
+  const current = await getApprovals(configPath);
+  const adding = newApprovalCount(
+    current,
+    "deleted",
+    files.map((file) => ({ disk: file.disk, path: file.path.replace(/^\/+/, "") })),
+  );
+  if (current.length + adding > MAX_APPROVALS) {
+    return c.json({
+      error: msg("server_error_too_many_approvals", { count: current.length, adding, max: MAX_APPROVALS }),
+    }, 409);
+  }
   try {
     // Runs in the background, the page follows it with /duplicates/delete/status
     const status = cleanups.start(configPath, files, {

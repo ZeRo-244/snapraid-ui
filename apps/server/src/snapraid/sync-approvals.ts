@@ -8,8 +8,9 @@ import { writeTextFileAtomic } from "../system/atomic-write.ts";
 import { existsSync } from "../system/fs.ts";
 
 const STATE_FILE = "sync-approvals.json";
-// A diff can list very many files; an approval is for a few that are known
-export const MAX_APPROVALS = 10_000;
+// As many as snapraid-daemon's diff lists at most: more could never all be seen. Lookups go through
+// sets, so the count costs little; the file is rewritten whole on each change (~150 bytes an entry).
+export const MAX_APPROVALS = 100_000;
 
 type State = Record<string, SyncApproval[]>;
 
@@ -34,8 +35,25 @@ const load = async (): Promise<State> => {
 const save = (state: State) => writeTextFileAtomic(resolveFromBase(STATE_FILE), JSON.stringify(state, null, 2));
 
 const keyOf = (configPath: string) => resolveFromBase(configPath);
-const sameFile = (a: Pick<SyncApproval, "kind" | "disk" | "path">, b: Pick<SyncApproval, "kind" | "disk" | "path">) =>
-  a.kind === b.kind && a.disk === b.disk && a.path === b.path;
+const approvalKey = (kind: SyncApprovalKind, disk: string | undefined, path: string) =>
+  `${kind}\u0000${disk ?? ""}\u0000${path}`;
+
+/** Whether a file of a diff is approved, looked up in a set built once from the approvals */
+export const approvalLookup = (approvals: readonly SyncApproval[]) => {
+  const keys = new Set(approvals.map((entry) => approvalKey(entry.kind, entry.disk, entry.path)));
+  return (status: "removed" | "updated", disk: string | undefined, path: string): boolean =>
+    keys.has(approvalKey(status === "removed" ? "deleted" : "changed", disk, path));
+};
+
+/** How many of the files would be new approvals of that kind (the others are approved already) */
+export const newApprovalCount = (
+  approvals: readonly SyncApproval[],
+  kind: SyncApprovalKind,
+  files: ReadonlyArray<{ disk: string; path: string }>,
+): number => {
+  const keys = new Set(approvals.map((entry) => approvalKey(entry.kind, entry.disk, entry.path)));
+  return new Set(files.map((file) => approvalKey(kind, file.disk, file.path)).filter((key) => !keys.has(key))).size;
+};
 
 export const getApprovals = async (configPath: string): Promise<SyncApproval[]> =>
   (await load())[keyOf(configPath)] ?? [];
@@ -53,7 +71,8 @@ export const setApprovals = (
   serialized(async () => {
     const state = await load();
     const key = keyOf(configPath);
-    let list = (state[key] ?? []).filter((entry) => !files.some((file) => sameFile(entry, { kind, ...file })));
+    const given = new Set(files.map((file) => approvalKey(kind, file.disk, file.path)));
+    let list = (state[key] ?? []).filter((entry) => !given.has(approvalKey(entry.kind, entry.disk, entry.path)));
     if (approve) {
       list = [...list, ...files.map((file) => ({ kind, disk: file.disk, path: file.path, approvedAt: now.toISOString() }))];
     }
@@ -88,8 +107,7 @@ export const isApproved = (
   disk: string | undefined,
   path: string,
 ): boolean => {
-  const kind: SyncApprovalKind = status === "removed" ? "deleted" : "changed";
-  return approvals.some((entry) => entry.kind === kind && entry.disk === disk && entry.path === path);
+  return approvalLookup(approvals)(status, disk, path);
 };
 
 /**

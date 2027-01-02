@@ -2,7 +2,16 @@ import { expect, test } from "bun:test";
 import type { DiffFileInfo, DiffReport } from "@shared/types.ts";
 import type { SnapRaidEngine } from "../../engine/engine.ts";
 import { checkSyncGuard } from "../../schedule/scheduler.ts";
-import { getApprovals, isApproved, pruneApprovals, setApprovals, spendApprovals } from "../sync-approvals.ts";
+import {
+  approvalLookup,
+  getApprovals,
+  isApproved,
+  MAX_APPROVALS,
+  newApprovalCount,
+  pruneApprovals,
+  setApprovals,
+  spendApprovals,
+} from "../sync-approvals.ts";
 
 const CONFIG = "/approvals-test/snapraid.conf";
 
@@ -118,5 +127,37 @@ test("sync approvals - a finished diff drops approvals of files it no longer lis
   expect(await describe()).toEqual(["changed:d4/y/.immich", "deleted:d1/late.txt", "deleted:d4/x/.immich"]);
 
   await pruneApprovals(config, diff([]), "2026-12-31T11:00:00.000Z");
+  expect(await getApprovals(config)).toEqual([]);
+});
+
+test("sync approvals - new approvals of a batch: already approved ones and repeats don't count", () => {
+  const approvals = [
+    { kind: "deleted" as const, disk: "d1", path: "a", approvedAt: "" },
+    { kind: "changed" as const, disk: "d1", path: "b", approvedAt: "" },
+  ];
+  expect(newApprovalCount(approvals, "deleted", [
+    { disk: "d1", path: "a" }, // approved already
+    { disk: "d1", path: "b" }, // approved as changed only: a new deletion approval
+    { disk: "d2", path: "a" },
+    { disk: "d2", path: "a" }, // repeated
+  ])).toBe(2);
+});
+
+test("sync approvals - lookups and a large batch stay fast with many approvals", async () => {
+  const config = "/approvals-large/snapraid.conf";
+  const first = Array.from({ length: 6132 }, (_, i) => ({ disk: "d2", path: `old/${i}` }));
+  const batch = Array.from({ length: 5000 }, (_, i) => ({ disk: "d3", path: `new/${i}` }));
+  const started = performance.now();
+  await setApprovals(config, "deleted", first, true);
+  const list = await setApprovals(config, "deleted", batch, true);
+  expect(list.length).toBe(11_132);
+  const isApprovedNow = approvalLookup(list);
+  let found = 0;
+  for (let i = 0; i < 100_000; i++) if (isApprovedNow("removed", "d3", `new/${i}`)) found++;
+  expect(found).toBe(5000);
+  // Was a comparison of every entry with every file: seconds, now well under one
+  expect(performance.now() - started).toBeLessThan(5000);
+  expect(MAX_APPROVALS).toBe(100_000);
+  await setApprovals(config, "deleted", [...first, ...batch], false);
   expect(await getApprovals(config)).toEqual([]);
 });

@@ -18,7 +18,7 @@ import { heartbeatAfterRun, notifyRun, notifySkipped, notifySmart } from "../not
 import { msg } from "@shared/i18n.ts";
 import { matchesGuardPatterns } from "@shared/sync-guard.ts";
 import { type AllowLists, allowListsOf } from "./allow-lists.ts";
-import { getApprovals, isApproved } from "../snapraid/sync-approvals.ts";
+import { approvalLookup, getApprovals } from "../snapraid/sync-approvals.ts";
 import type { SyncApproval } from "@shared/types.ts";
 import { blockingIssues } from "../disks/disk-check.ts";
 import { holdContainers } from "../system/container-pause.ts";
@@ -167,7 +167,7 @@ export const checkSyncGuard = async (
 
   try {
     const lists = allowLists ?? await allowListsOf(snapraidConfigPath);
-    const approved = approvals ?? await getApprovals(snapraidConfigPath);
+    const isApproved = approvalLookup(approvals ?? await getApprovals(snapraidConfigPath));
     const diff = await engine.readDiff(snapraidConfigPath);
     if (diff.failed) {
       return skipped({ skipReason: "diff_failed", error: diff.rawOutput.trim().split("\n").pop() });
@@ -178,7 +178,7 @@ export const checkSyncGuard = async (
       diff.files.filter((file) =>
         file.status === status &&
         ((patterns?.length ?? 0) > 0 && matchesGuardPatterns(patterns ?? [], file.disk, file.name) ||
-          isApproved(approved, status, file.disk, file.name))
+          isApproved(status, file.disk, file.name))
       ).length;
     const allowedDeleted = allowed("removed", lists.deletions);
     const deleted = Math.max(0, diff.deletedFiles - allowedDeleted);

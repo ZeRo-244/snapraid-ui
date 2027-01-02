@@ -1386,6 +1386,7 @@
   "selftest_all_long_confirm": "Jede der {count} Platten liest ihre ganze Oberfläche (die größte {duration}). So lange bleiben sie wach und sind langsamer, ein Sync oder Scrub dauert länger. Starten?",
   "selftest_all_started": "Selbsttest auf {count} Platten gestartet",
   "server_error_too_many_duplicates": "Höchstens {max} Duplikate auf einmal, lösche sie in Teilen.",
+  "server_error_too_many_approvals": "{count} Dateien sind schon für den nächsten Sync freigegeben; diese Bereinigung käme mit {adding} weiteren über die {max}, die ein Array haben kann. Zuerst syncen (das verbraucht die Freigaben), dann aufräumen.",
   "server_error_cleanup_running": "Es werden bereits Duplikate gelöscht; warten, bis das fertig ist, oder abbrechen.",
   "nav_changes": "Änderungen",
   "changes_title": "Änderungen seit dem letzten Sync",

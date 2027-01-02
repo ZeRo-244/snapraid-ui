@@ -27,7 +27,12 @@ import { Card } from '../components/ui/card'
 import { Checkbox } from '../components/ui/checkbox'
 import { Input } from '../components/ui/input'
 import { RadioGroup, RadioGroupItem } from '../components/ui/radio-group'
-import { useCheckRead, useLastRead, useLastRuns } from '../hooks/queries'
+import {
+  useCheckRead,
+  useLastRead,
+  useLastRuns,
+  useSyncApprovals,
+} from '../hooks/queries'
 import { queryKeys } from '../hooks/queries/keys'
 import { useJob } from '../hooks/useJob'
 import { useSelectedConfig } from '../hooks/useSelectedConfig'
@@ -60,6 +65,8 @@ export const Route = createFileRoute('/duplicates')({
 const MAX_GROUPS = 100
 // The backend deletes at most this many copies at once (MAX_DUPLICATE_DELETIONS)
 const MAX_DELETIONS = 5000
+// Approvals an array may have at most (MAX_APPROVALS): each deleted copy is one until the next sync
+const MAX_APPROVALS = 100_000
 
 const SKIP_REASON: Record<DuplicateSkip['reason'], () => string> = {
   changed_since_sync: m.duplicates_reason_changed,
@@ -178,6 +185,7 @@ function DuplicatesContent({
   const [picked, setPicked] = useState<Map<string, string>>(new Map())
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [deleting, setDeleting] = useState(false)
+  const approvals = useSyncApprovals(configPath)
   const [result, setResult] = useState<CleanupResult | null>(null)
   const queryClient = useQueryClient()
   // The cleanup runs on the server; followed here while it runs, also one started before the page opened
@@ -269,6 +277,18 @@ function DuplicatesContent({
   const handleDelete = async () => {
     if (deletions.length > MAX_DELETIONS) {
       toast.error(m.duplicates_too_many({ max: String(MAX_DELETIONS) }))
+      return
+    }
+    // Copies deleted since the sync are never offered again, so each one is a new approval
+    const approvalsNow = approvals.data?.length ?? 0
+    if (approvalsNow + deletions.length > MAX_APPROVALS) {
+      toast.error(
+        m.server_error_too_many_approvals({
+          count: String(approvalsNow),
+          adding: String(deletions.length),
+          max: String(MAX_APPROVALS),
+        }),
+      )
       return
     }
     // Groups where no copy stays lose their content for good after the next sync
