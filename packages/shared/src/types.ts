@@ -546,7 +546,7 @@ export interface DuplicateDeletion {
 export interface DuplicateCleanupStatus {
   id: number;
   configPath: string;
-  phase: 'dup' | 'audit' | 'deleting' | 'done';
+  phase: 'dup' | 'positions' | 'audit' | 'deleting' | 'done';
   audit?: JobProgress;      // SnapRAID's progress while it reads the copies
   auditBytes: number;       // What the audit reads: every copy involved, also the ones that stay
   total: number;            // Copies to delete
@@ -558,6 +558,8 @@ export interface DuplicateCleanupStatus {
   deleted: DuplicateDeletion[];
   skipped: DuplicateSkip[];
   approved: number;         // Deletions approved for the next sync
+  affectedFiles?: number;   // Deleted or changed since the last sync, the position check counted them
+  affectedDiffAt?: string | null; // The diff it took them from (null: only the approvals, no diff since the sync)
   cancelled: boolean;
   error?: string;
   startedAt: string;
@@ -567,7 +569,7 @@ export interface DuplicateCleanupStatus {
 export interface DuplicateSkip {
   disk: string;
   path: string;
-  reason: 'changed_since_sync' | 'missing' | 'size_differs' | 'content_differs' | 'not_duplicate' | 'kept_copy_deleted' | 'outside_disk' | 'unknown_disk' | 'failed';
+  reason: 'changed_since_sync' | 'missing' | 'size_differs' | 'content_differs' | 'not_duplicate' | 'kept_copy_deleted' | 'outside_disk' | 'unknown_disk' | 'failed' | 'parity_overlap';
   error?: string;
 }
 

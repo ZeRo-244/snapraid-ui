@@ -2,8 +2,9 @@ import type { DuplicateCleanupStatus } from '@shared/types'
 import { Loader2 } from 'lucide-react'
 import { useState } from 'react'
 import { cancelDuplicateCleanup } from '../lib/api/snapraid'
-import { formatBytes } from '../lib/utils'
+import { formatBytes, formatRelativeTime } from '../lib/utils'
 import * as m from '../paraglide/messages'
+import { getLocale } from '../paraglide/runtime'
 import { errorMessage, useFeedback } from './Feedback'
 import { Button } from './ui/button'
 import {
@@ -62,6 +63,13 @@ export function DuplicateCleanupDialog({
           </p>
         )}
 
+        {status.phase === 'positions' && (
+          <p className="flex items-center gap-2 text-sm">
+            <Loader2 className="size-4 animate-spin" />
+            {m.cleanup_phase_positions()}
+          </p>
+        )}
+
         {status.phase === 'audit' && (
           <div className="space-y-2">
             <p className="text-sm">{m.cleanup_phase_audit()}</p>
@@ -116,6 +124,21 @@ export function DuplicateCleanupDialog({
                     skipped: String(status.skipped.length),
                   })}
                 </p>
+                {status.affectedFiles !== undefined && (
+                  <p className="text-muted-foreground">
+                    {status.affectedDiffAt
+                      ? m.cleanup_positions_basis({
+                          count: String(status.affectedFiles),
+                          when: formatRelativeTime(
+                            status.affectedDiffAt,
+                            getLocale(),
+                          ),
+                        })
+                      : m.cleanup_positions_basis_no_diff({
+                          count: String(status.affectedFiles),
+                        })}
+                  </p>
+                )}
               </>
             )}
           </div>

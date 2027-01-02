@@ -7,6 +7,9 @@ import { parseSnapRaidConfig } from "../config/config-parser.ts";
 import { deletedFiles, markDeleted, MAX_DUPLICATE_DELETIONS } from "../snapraid/duplicates.ts";
 import { CleanupRunningError, cleanups } from "../snapraid/duplicate-cleanup.ts";
 import { auditFiles } from "../snapraid/audit-files.ts";
+import { listPositions } from "../snapraid/parity-positions.ts";
+import { filesChangedSinceSync } from "../snapraid/position-overlap.ts";
+import { lastSyncOf } from "./snapraid.ts";
 import type { DuplicateDeletion, DupReport } from "@shared/types.ts";
 import { msg } from "@shared/i18n.ts";
 import { ReadAbortedError, reads } from "../reads/reads.ts";
@@ -262,6 +265,15 @@ reports.post("/duplicates/delete", async (c) => {
       },
       audit: (files, signal, onProgress) => auditFiles(configPath, files, signal, onProgress),
       approve: (deleted) => setApprovals(configPath, "deleted", deleted, true).then(() => undefined),
+      affected: async () => {
+        const [diff, lastSync, approvals] = await Promise.all([
+          reads.last("diff", configPath),
+          lastSyncOf(configPath),
+          getApprovals(configPath),
+        ]);
+        return filesChangedSinceSync(diff?.result, lastSync, approvals);
+      },
+      positions: (files, signal) => listPositions(configPath, files, signal),
     });
     return c.json(status, 202);
   } catch (error) {

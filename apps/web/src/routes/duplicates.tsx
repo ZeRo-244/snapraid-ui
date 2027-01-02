@@ -71,6 +71,7 @@ const SKIP_REASON: Record<DuplicateSkip['reason'], () => string> = {
   outside_disk: m.duplicates_reason_outside,
   unknown_disk: m.duplicates_reason_unknown_disk,
   failed: m.duplicates_reason_failed,
+  parity_overlap: m.duplicates_reason_overlap,
 }
 
 interface CleanupResult {

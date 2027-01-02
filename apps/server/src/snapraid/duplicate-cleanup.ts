@@ -1,10 +1,12 @@
-// Deleting duplicates in the background: a fresh duplicate search, then SnapRAID's audit (check -a) of
-// every copy involved, then deleting what passed. One cleanup at a time; its progress and the last
+// Deleting duplicates in the background: a fresh duplicate search, then the parity positions (no copy
+// may leave a position with affected blocks on two disks before the next sync, see position-overlap.ts),
+// then SnapRAID's audit (check -a) of every copy involved, then deleting what passed. One cleanup at a time; its progress and the last
 // result are kept in memory. Cancelling stops the search or the audit (nothing deleted then), or stops
 // before the next copy while deleting (what was deleted stays deleted, and approved for the next sync).
-import type { DuplicateCleanupStatus, DuplicateDeletion, DupReport, JobProgress } from "@shared/types.ts";
+import type { DuplicateCleanupStatus, DuplicateDeletion, DuplicateSkip, DupReport, JobProgress } from "@shared/types.ts";
 import type { AuditResult } from "./audit-files.ts";
 import { deleteAudited, dupGroups } from "./duplicates.ts";
+import { type FileRef, type PositionRun, withoutOverlap } from "./position-overlap.ts";
 
 export interface CleanupDeps {
   dataDisks: () => Promise<Record<string, string>>;
@@ -16,6 +18,10 @@ export interface CleanupDeps {
     onProgress: (progress: JobProgress) => void,
   ) => Promise<AuditResult>;
   approve: (files: Array<{ disk: string; path: string }>) => Promise<void>;
+  // Files deleted or changed since the last sync (last diff after it, approvals), diffAt = that diff
+  affected: () => Promise<{ files: FileRef[]; diffAt: string | null }>;
+  // Parity position runs of files (positionKey); a file without any has no block in parity
+  positions: (files: FileRef[], signal: AbortSignal) => Promise<Map<string, PositionRun[]>>;
   remove?: (path: string) => Promise<void>;
   now?: () => number;
 }
@@ -55,16 +61,31 @@ export const createCleanupRunner = (clock = () => new Date()) => {
       const [dataDisks, dup] = await Promise.all([deps.dataDisks(), deps.readDup()]);
       if (signal.aborted) return finish({ cancelled: true });
 
-      update({ phase: "audit" });
+      update({ phase: "positions" });
+      const affected = await deps.affected();
+      const positions = await deps.positions([...affected.files, ...files], signal);
+      if (signal.aborted) return finish({ cancelled: true });
+      const { allowed, overlapping } = withoutOverlap(affected.files, files, positions);
+      const overlapSkips: DuplicateSkip[] = overlapping.map((file) => ({
+        disk: file.disk,
+        path: file.path,
+        reason: "parity_overlap",
+      }));
+      update({ skipped: overlapSkips, affectedFiles: affected.files.length, affectedDiffAt: affected.diffAt });
+      if (allowed.length === 0) return finish({ index: files.length, doneBytes: files.reduce((sum, file) => sum + file.size, 0) });
+
+      update({ phase: "audit", auditBytes: auditTargets(allowed).reduce((sum, file) => sum + file.size, 0) });
       const auditedSince = now();
-      const audit = await deps.audit(auditTargets(files), signal, (progress) => update({ audit: progress }));
+      const audit = await deps.audit(auditTargets(allowed), signal, (progress) => update({ audit: progress }));
       if (signal.aborted || !audit.completed) {
         return signal.aborted ? finish({ cancelled: true }) : finish({ error: "SnapRAID stopped before it had checked the copies" });
       }
 
       update({ phase: "deleting" });
-      const sizes = files.map((file) => file.size);
-      const result = await deleteAudited(files, {
+      // Skipped for the positions count as handled first
+      const sizes = [...overlapping, ...allowed].map((file) => file.size);
+      const before = overlapping.length;
+      const result = await deleteAudited(allowed, {
         dataDisks,
         groupOf: dupGroups(dup),
         failed: audit.failed,
@@ -73,9 +94,13 @@ export const createCleanupRunner = (clock = () => new Date()) => {
         remove: deps.remove,
         signal,
         onProgress: (index, file) =>
-          update({ index, doneBytes: sizes.slice(0, index).reduce((sum, size) => sum + size, 0), current: file }),
+          update({
+            index: before + index,
+            doneBytes: sizes.slice(0, before + index).reduce((sum, size) => sum + size, 0),
+            current: file,
+          }),
       });
-      update({ deleted: result.deleted, skipped: result.skipped });
+      update({ deleted: result.deleted, skipped: [...overlapSkips, ...result.skipped] });
       let approved = 0;
       if (result.deleted.length > 0) {
         try {
@@ -86,7 +111,7 @@ export const createCleanupRunner = (clock = () => new Date()) => {
           console.error("Failed to approve the deleted duplicates for the next sync:", error);
         }
       }
-      const handled = result.deleted.length + result.skipped.length;
+      const handled = before + result.deleted.length + result.skipped.length;
       finish({
         approved,
         cancelled: result.cancelled,

@@ -43,6 +43,13 @@ export const setBroadcast = (fn: (message: unknown) => void): void => {
   state.broadcastFn = fn;
 };
 
+/** When the last sync of a config ran (ISO), from snapraid-daemon's history or the UI's logs */
+export const lastSyncOf = async (configPath: string): Promise<string | undefined> => {
+  const fromEngine = await getEngine().readLastRuns(configPath).catch(() => null);
+  if (fromEngine) return fromEngine.sync?.timestamp;
+  return (await state.logManager?.findLastRun("sync", configPath))?.timestamp;
+};
+
 export const setSnapraidLogManager = (logManager: LogManager): void => {
   state.logManager = logManager;
 };
