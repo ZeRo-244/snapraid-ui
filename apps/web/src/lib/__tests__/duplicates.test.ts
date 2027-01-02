@@ -8,6 +8,7 @@ import {
   isCandidate,
   keptCopy,
   matchesGroup,
+  minSizeOf,
   touchedGroups,
 } from '../duplicates'
 
@@ -76,21 +77,19 @@ describe('keptCopy and deletionsOf', () => {
   ])
 
   it('keeps the first found, the shortest path, or the preferred one', () => {
-    expect(keptCopy(group, 'first').path).toBe('movies/long-name/a.mkv')
-    expect(keptCopy(group, 'shortest').path).toBe('a.mkv')
-    expect(keptCopy(group, 'shortest', 'BACKUP/').path).toBe(
+    expect(keptCopy(group, 'first')?.path).toBe('movies/long-name/a.mkv')
+    expect(keptCopy(group, 'shortest')?.path).toBe('a.mkv')
+    expect(keptCopy(group, 'shortest', 'BACKUP/')?.path).toBe(
       'backup/2024/movies/a.mkv',
     )
     // Also matches the disk
-    expect(keptCopy(group, 'first', 'd2/').disk).toBe('d2')
-    // No match: the rule decides
-    expect(keptCopy(group, 'first', 'nowhere').path).toBe(
-      'movies/long-name/a.mkv',
-    )
+    expect(keptCopy(group, 'first', 'd2/')?.disk).toBe('d2')
+    // No match: no copy stays, nothing of the group is deleted
+    expect(keptCopy(group, 'first', 'nowhere')).toBeUndefined()
   })
 
   it('deletes every other copy, naming the one that stays', () => {
-    expect(deletionsOf(group, keptCopy(group, 'shortest'))).toEqual([
+    expect(deletionsOf(group, keptCopy(group, 'shortest') ?? null)).toEqual([
       {
         disk: 'd1',
         path: 'movies/long-name/a.mkv',
@@ -169,5 +168,23 @@ describe('touched groups', () => {
     ])
     expect([...touched].sort()).toEqual([id('a'), id('b')].sort())
     expect(touched.has(id('c'))).toBe(false)
+  })
+})
+
+describe('preferred copy without a match', () => {
+  it('keeps no copy, so nothing of the group is deleted', () => {
+    const [group] = duplicateGroups([dup('d2', 'poco/a.jpg', 'd1', 'old/a.jpg', 9)])
+    expect(keptCopy(group, 'first', 'rsync_phone/DCIM')).toBeUndefined()
+    expect(keptCopy(group, 'first', 'POCO')?.path).toBe('poco/a.jpg')
+    expect(keptCopy(group, 'first', '  ')?.path).toBe('old/a.jpg')
+  })
+})
+
+describe('minimum size', () => {
+  it('defaults to 4 KiB, 0 shows every size', () => {
+    expect(minSizeOf('')).toBe(4096)
+    expect(minSizeOf('0')).toBe(0)
+    expect(minSizeOf('1048576')).toBe(1048576)
+    expect(minSizeOf('x')).toBe(4096)
   })
 })

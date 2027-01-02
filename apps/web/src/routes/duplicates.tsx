@@ -37,6 +37,7 @@ import { queryKeys } from '../hooks/queries/keys'
 import { useJob } from '../hooks/useJob'
 import { useSelectedConfig } from '../hooks/useSelectedConfig'
 import { useStoredText } from '../hooks/useStoredText'
+import { Select } from '../components/Select'
 import {
   getDuplicateCleanup,
   ReadStoppedError,
@@ -53,6 +54,7 @@ import {
   type KeepRule,
   keptCopy,
   matchesGroup,
+  minSizeOf,
   touchedGroups,
 } from '../lib/duplicates'
 import { cn, formatBytes } from '../lib/utils'
@@ -68,6 +70,8 @@ const MAX_GROUPS = 100
 const MAX_DELETIONS = 5000
 // Approvals an array may have at most (MAX_APPROVALS): each deleted copy is one until the next sync
 const MAX_APPROVALS = 100_000
+// Choices of the minimum size, in bytes (0 = every size)
+const MIN_SIZES = [0, 1024, 4096, 65_536, 1_048_576, 104_857_600]
 
 const SKIP_REASON: Record<DuplicateSkip['reason'], () => string> = {
   changed_since_sync: m.duplicates_reason_changed,
@@ -182,6 +186,10 @@ function DuplicatesContent({
   // Remembered in the browser, still there after leaving the page
   const [prefer, setPrefer] = useStoredText('snapraid:duplicates-prefer')
   const [search, setSearch] = useStoredText('snapraid:duplicates-search')
+  const [minSizeText, setMinSizeText] = useStoredText(
+    'snapraid:duplicates-min-size',
+  )
+  const minSize = minSizeOf(minSizeText)
   // Copies picked by hand win over the rule, by group; "" = none stays, every copy goes
   const [picked, setPicked] = useState<Map<string, string>>(new Map())
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -236,28 +244,44 @@ function DuplicatesContent({
   // Copies deleted since the last sync (approved for the next one, or removed in the last diff)
   const [hideDeleted, setHideDeleted] = useState(true)
 
-  const keepOf = (group: DuplicateGroup): DuplicateCopy | null =>
+  // null: none stays, every copy goes (picked so); undefined: no copy matches the preferred text,
+  // nothing of the group is deleted until one is picked by hand
+  const keepOf = (group: DuplicateGroup): DuplicateCopy | null | undefined =>
     picked.get(group.id) === ''
       ? null
       : (group.copies.find((copy) => copy.key === picked.get(group.id)) ??
         keptCopy(group, rule, prefer))
+  const deletable = (group: DuplicateGroup) =>
+    isCandidate(group) && keepOf(group) !== undefined
 
+  // Groups of copies below the minimum size aren't shown at all
+  const sized = useMemo(
+    () => groups.filter((group) => group.size >= minSize),
+    [groups, minSize],
+  )
+  const tooSmall = groups.filter(isCandidate).length -
+    sized.filter(isCandidate).length
   // Only groups with something to clean up, unless deleted copies are shown too
-  const candidates = useMemo(() => groups.filter(isCandidate), [groups])
-  const shown = hideDeleted ? candidates : groups
+  const candidates = useMemo(() => sized.filter(isCandidate), [sized])
+  const shown = hideDeleted ? candidates : sized
   const visible = useMemo(() => {
     const matches = copyMatcher(search)
     return shown.filter((group) => matchesGroup(group, matches))
   }, [shown, search])
-  const chosen = candidates.filter((group) => selected.has(group.id))
-  const deletions = chosen.flatMap((group) => deletionsOf(group, keepOf(group)))
+  const chosen = candidates.filter(
+    (group) => selected.has(group.id) && deletable(group),
+  )
+  // Only deletable groups are chosen: their copy that stays is known, or none stays (null)
+  const deletions = chosen.flatMap((group) =>
+    deletionsOf(group, keepOf(group) ?? null),
+  )
   const freed = deletions.reduce((sum, file) => sum + file.size, 0)
   const totalCopies = candidates.reduce(
     (sum, g) => sum + g.copies.length - 1,
     0,
   )
   const totalWasted = candidates.reduce((sum, g) => sum + g.wasted, 0)
-  const visibleCandidates = visible.filter(isCandidate)
+  const visibleCandidates = visible.filter(deletable)
   const allVisibleSelected =
     visibleCandidates.length > 0 &&
     visibleCandidates.every((group) => selected.has(group.id))
@@ -395,6 +419,14 @@ function DuplicatesContent({
               })}
             </p>
             <p className="text-sm text-muted-foreground">{m.dup_hint()}</p>
+            {tooSmall > 0 && (
+              <p className="text-sm text-muted-foreground">
+                {m.duplicates_too_small({
+                  count: String(tooSmall),
+                  size: formatBytes(minSize),
+                })}
+              </p>
+            )}
             {hideDeleted && deletedCount > 0 && (
               <p className="text-sm text-muted-foreground">
                 {m.duplicates_left_out({ count: String(deletedCount) })}
@@ -435,6 +467,26 @@ function DuplicatesContent({
                     setPicked(new Map())
                   }}
                   placeholder={m.duplicates_prefer_placeholder()}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="duplicates-min-size"
+                  className="text-xs font-medium text-muted-foreground"
+                >
+                  {m.duplicates_min_size()}
+                </label>
+                <Select<number>
+                  id="duplicates-min-size"
+                  value={minSize}
+                  onChange={(value) => {
+                    setMinSizeText(String(value))
+                    setSelected(new Set())
+                  }}
+                  options={MIN_SIZES.map((value) => ({
+                    value,
+                    label: value === 0 ? m.duplicates_min_size_any() : formatBytes(value),
+                  }))}
                 />
               </div>
               <div className="flex w-full max-w-xs flex-col gap-1.5">
@@ -490,6 +542,7 @@ function DuplicatesContent({
                     key={group.id}
                     group={group}
                     keep={keepOf(group)}
+                    prefer={prefer}
                     selected={selected.has(group.id)}
                     showDeleted={!hideDeleted}
                     onSelect={(checked) => toggle(group.id, checked)}
@@ -548,13 +601,15 @@ function DuplicatesContent({
 function GroupRow({
   group,
   keep,
+  prefer,
   selected,
   showDeleted,
   onSelect,
   onKeep,
 }: {
   group: DuplicateGroup
-  keep: DuplicateCopy | null
+  keep: DuplicateCopy | null | undefined
+  prefer: string
   selected: boolean
   showDeleted: boolean
   onSelect: (checked: boolean) => void
@@ -562,6 +617,8 @@ function GroupRow({
 }) {
   const name = (keep ?? group.copies[0]).path.replace(/^.*\//, '')
   const id = useId()
+  const unmatched = keep === undefined
+  const deletable = isCandidate(group) && !unmatched
   return (
     <div
       data-testid="duplicate-group"
@@ -569,8 +626,8 @@ function GroupRow({
     >
       <div className="flex flex-wrap items-center gap-3">
         <Checkbox
-          checked={selected && isCandidate(group)}
-          disabled={!isCandidate(group)}
+          checked={selected && deletable}
+          disabled={!deletable}
           onCheckedChange={(value) => onSelect(value === true)}
           aria-label={m.duplicates_select_group({ name })}
         />
@@ -583,7 +640,12 @@ function GroupRow({
           })}
         </span>
       </div>
-      {!keep && (
+      {unmatched && isCandidate(group) && (
+        <p className="mt-2 ml-7 text-sm text-muted-foreground">
+          {m.duplicates_prefer_no_match({ text: prefer.trim() })}
+        </p>
+      )}
+      {keep === null && (
         <p className="mt-2 ml-7 text-sm text-destructive">
           {m.duplicates_none_stays({ count: String(group.copies.length) })}
         </p>
@@ -615,7 +677,8 @@ function GroupRow({
                 <span
                   className={cn(
                     'min-w-0 flex-1 font-mono text-[13px] break-all',
-                    selected && !kept && 'text-muted-foreground line-through',
+                    selected && deletable && !kept &&
+                      'text-muted-foreground line-through',
                   )}
                 >
                   {copy.path}
@@ -626,7 +689,8 @@ function GroupRow({
               {kept ? (
                 <Badge variant="success">{m.duplicates_keeps()}</Badge>
               ) : (
-                selected && (
+                selected &&
+                deletable && (
                   <Badge variant="destructive">{m.duplicates_deletes()}</Badge>
                 )
               )}

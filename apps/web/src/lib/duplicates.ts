@@ -118,20 +118,20 @@ export const deletedCopies = (files: DuplicateFile[] | undefined): number => {
 }
 
 /**
- * The copy that stays: the first match of the preferred text in its path, else by the rule
+ * The copy that stays: with a preferred text, the first copy whose path contains it, and none
+ * (undefined: nothing of the group is deleted) when no copy does; without one, by the rule
  */
 export const keptCopy = (
   group: DuplicateGroup,
   rule: KeepRule,
   prefer = '',
-): DuplicateCopy => {
+): DuplicateCopy | undefined => {
   const needle = prefer.trim().toLowerCase()
-  const preferred =
-    needle &&
-    group.copies.find((copy) =>
+  if (needle) {
+    return group.copies.find((copy) =>
       `${copy.disk}/${copy.path}`.toLowerCase().includes(needle),
     )
-  if (preferred) return preferred
+  }
   if (rule === 'shortest') {
     return group.copies.reduce((best, copy) =>
       copy.path.length < best.path.length ? copy : best,
@@ -222,4 +222,16 @@ export const touchedGroups = (
       )
       .map((group) => group.id),
   )
+}
+
+// Smallest copy size the page shows by default: tiny identical files (single bytes, markers) are
+// rarely real duplicates, they just share a trivial content
+export const DEFAULT_MIN_SIZE = 4096
+
+/** The minimum size as stored in the browser ('' = the default), in bytes */
+export const minSizeOf = (stored: string): number => {
+  const value = Number(stored)
+  return stored !== '' && Number.isFinite(value) && value >= 0
+    ? value
+    : DEFAULT_MIN_SIZE
 }
