@@ -195,3 +195,31 @@ export const matchesGroup = (
   const matches = typeof search === 'string' ? copyMatcher(search) : search
   return [...group.copies, ...group.deleted].some(matches)
 }
+
+/**
+ * The groups a finished cleanup touched: those with a copy it deleted or skipped, or a copy that
+ * stayed for one of them. Only their selections are reset, the others stay for the next batch.
+ */
+export const touchedGroups = (
+  groups: DuplicateGroup[],
+  files: ReadonlyArray<{
+    disk: string
+    path: string
+    keepDisk?: string
+    keepPath?: string
+  }>,
+): Set<string> => {
+  const keys = new Set<string>()
+  for (const file of files) {
+    keys.add(keyOf(file.disk, file.path.replace(/^\/+/, '')))
+    if (file.keepDisk || file.keepPath)
+      keys.add(keyOf(file.keepDisk ?? '', (file.keepPath ?? '').replace(/^\/+/, '')))
+  }
+  return new Set(
+    groups
+      .filter((group) =>
+        [...group.copies, ...group.deleted].some((copy) => keys.has(copy.key)),
+      )
+      .map((group) => group.id),
+  )
+}

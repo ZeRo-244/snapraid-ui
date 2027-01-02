@@ -8,6 +8,7 @@ import {
   isCandidate,
   keptCopy,
   matchesGroup,
+  touchedGroups,
 } from '../duplicates'
 
 const dup = (
@@ -149,5 +150,24 @@ describe('copyMatcher', () => {
     expect(copyMatcher('*(1).jpg')(copy('d1', 'a (1).jpg'))).toBe(true)
     expect(copyMatcher('*(1).jpg')(copy('d1', 'a 1xjpg'))).toBe(false)
     expect(copyMatcher('a+b*')(copy('d1', 'a+b.txt'))).toBe(true)
+  })
+})
+
+describe('touched groups', () => {
+  it('finds the groups of deleted, skipped and kept copies, not the others', () => {
+    const groups = duplicateGroups([
+      dup('d2', 'a', 'd1', 'a', 1),
+      dup('d2', 'b', 'd1', 'b', 2),
+      dup('d2', 'c', 'd1', 'c', 3),
+    ])
+    const id = (path: string) =>
+      groups.find((group) => group.copies.some((copy) => copy.path === path))
+        ?.id as string
+    const touched = touchedGroups(groups, [
+      { disk: 'd2', path: '/a', keepDisk: 'd1', keepPath: 'a' }, // deleted
+      { disk: 'd9', path: 'x', keepDisk: 'd1', keepPath: 'b' }, // its kept copy is in b's group
+    ])
+    expect([...touched].sort()).toEqual([id('a'), id('b')].sort())
+    expect(touched.has(id('c'))).toBe(false)
   })
 })

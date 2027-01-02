@@ -53,6 +53,7 @@ import {
   type KeepRule,
   keptCopy,
   matchesGroup,
+  touchedGroups,
 } from '../lib/duplicates'
 import { cn, formatBytes } from '../lib/utils'
 import * as m from '../paraglide/messages'
@@ -220,14 +221,18 @@ function DuplicatesContent({
       skipped: cleanup.skipped,
       approved: cleanup.approved,
     })
-    setSelected(new Set())
-    setPicked(new Map())
+    // Only the groups it touched start over; what was picked elsewhere meanwhile stays
+    const touched = touchedGroups(groups, [...cleanup.deleted, ...cleanup.skipped])
+    setSelected((prev) => new Set([...prev].filter((id) => !touched.has(id))))
+    setPicked(
+      (prev) => new Map([...prev].filter(([id]) => !touched.has(id))),
+    )
     // They show as approved on the Changes page, and drop out of the groups here
     queryClient.invalidateQueries({
       queryKey: queryKeys.syncApprovals(configPath),
     })
     refetch()
-  }, [cleanup, followed, configPath, queryClient, refetch])
+  }, [cleanup, followed, configPath, queryClient, refetch, groups])
   // Copies deleted since the last sync (approved for the next one, or removed in the last diff)
   const [hideDeleted, setHideDeleted] = useState(true)
 
