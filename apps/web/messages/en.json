@@ -1415,6 +1415,74 @@
   "changes_approved_badge": "Approved",
   "changes_not_checked": "not in the last check yet",
   "changes_not_checked_hint": "Approved for the next sync; the last check is older than the approval, so it doesn't list this file. Check again to see it among the found changes.",
+  "changes_copies_left": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "{count} copy left",
+        "countPlural=other": "{count} copies left"
+      }
+    }
+  ],
+  "changes_copies_left_title": "The same content is still here: {paths}",
+  "changes_copies_none_left": "no copy left",
+  "changes_copies_all_deleted": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "Its only other copy is deleted too. After the next sync this content can't be restored anymore.",
+        "countPlural=other": "All {count} other copies are deleted too. After the next sync this content can't be restored anymore."
+      }
+    }
+  ],
+  "changes_copies_unique": "no other copy",
+  "changes_copies_unique_title": "SnapRAID knows no other file with this content (empty files and files without complete hashes aren't compared). After the next sync it can't be restored anymore.",
+  "changes_copies_confirmed": "The last check confirms it: it lists this file and the other deleted copies as removed.",
+  "changes_copies_unconfirmed": "Not confirmed by the last check: it is older than some of these deletions, or from before the last sync. Check again to confirm.",
+  "changes_copies_unknown": "How many copies of each deleted file are left needs a duplicate search from after the last sync. It reads only the content file and takes about a minute.",
+  "changes_copies_count": "Count copies",
+  "changes_copies_lost_summary": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "{count} deleted file has no copy left: after the next sync it can't be restored anymore.",
+        "countPlural=other": "{count} deleted files have no copy left: after the next sync they can't be restored anymore."
+      }
+    }
+  ],
+  "changes_copies_lost_dups": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "{count} of them had copies, all deleted.",
+        "countPlural=other": "{count} of them had copies, all deleted."
+      }
+    }
+  ],
   "changes_approved_summary": "{count} files approved for the next sync: a scheduled sync's limits don't count them. The next successful sync uses the approvals up.",
   "changes_approved_toast": "{count} files approved for the next sync",
   "changes_unapproved_toast": "Approval withdrawn for {count} files",

@@ -1401,6 +1401,74 @@
   "changes_approved_badge": "Freigegeben",
   "changes_not_checked": "noch nicht in der letzten Prüfung",
   "changes_not_checked_hint": "Für den nächsten Sync freigegeben; die letzte Prüfung ist älter als die Freigabe und listet die Datei deshalb nicht. Erneut prüfen, um sie unter den gefundenen Änderungen zu sehen.",
+  "changes_copies_left": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "{count} Kopie übrig",
+        "countPlural=other": "{count} Kopien übrig"
+      }
+    }
+  ],
+  "changes_copies_left_title": "Derselbe Inhalt ist noch da: {paths}",
+  "changes_copies_none_left": "keine Kopie übrig",
+  "changes_copies_all_deleted": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "Die einzige andere Kopie ist auch gelöscht. Nach dem nächsten Sync lässt sich dieser Inhalt nicht mehr wiederherstellen.",
+        "countPlural=other": "Alle {count} anderen Kopien sind auch gelöscht. Nach dem nächsten Sync lässt sich dieser Inhalt nicht mehr wiederherstellen."
+      }
+    }
+  ],
+  "changes_copies_unique": "keine andere Kopie",
+  "changes_copies_unique_title": "SnapRAID kennt keine andere Datei mit diesem Inhalt (leere Dateien und Dateien ohne vollständige Hashes werden nicht verglichen). Nach dem nächsten Sync lässt sie sich nicht mehr wiederherstellen.",
+  "changes_copies_confirmed": "Die letzte Prüfung bestätigt es: Sie listet diese Datei und die anderen gelöschten Kopien als entfernt.",
+  "changes_copies_unconfirmed": "Nicht von der letzten Prüfung bestätigt: Sie ist älter als einige dieser Löschungen oder von vor dem letzten Sync. Erneut prüfen, um es zu bestätigen.",
+  "changes_copies_unknown": "Wie viele Kopien jeder gelöschten Datei übrig sind, braucht eine Duplikatsuche von nach dem letzten Sync. Sie liest nur die Inhaltsdatei und dauert etwa eine Minute.",
+  "changes_copies_count": "Kopien zählen",
+  "changes_copies_lost_summary": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "{count} gelöschte Datei hat keine Kopie mehr: Nach dem nächsten Sync lässt sie sich nicht mehr wiederherstellen.",
+        "countPlural=other": "{count} gelöschte Dateien haben keine Kopie mehr: Nach dem nächsten Sync lassen sie sich nicht mehr wiederherstellen."
+      }
+    }
+  ],
+  "changes_copies_lost_dups": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "{count} davon hatte Kopien, alle gelöscht.",
+        "countPlural=other": "{count} davon hatten Kopien, alle gelöscht."
+      }
+    }
+  ],
   "changes_approved_summary": "{count} Dateien für den nächsten Sync freigegeben: die Grenzen eines Zeitplan-Syncs zählen sie nicht. Der nächste erfolgreiche Sync verbraucht die Freigaben.",
   "changes_approved_toast": "{count} Dateien für den nächsten Sync freigegeben",
   "changes_unapproved_toast": "Freigabe für {count} Dateien zurückgenommen",

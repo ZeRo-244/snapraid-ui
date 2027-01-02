@@ -1345,6 +1345,74 @@
   "changes_approved_badge": "Approvato",
   "changes_not_checked": "non ancora nell'ultimo controllo",
   "changes_not_checked_hint": "Approvato per il prossimo sync; l'ultimo controllo è più vecchio dell'approvazione e quindi non elenca il file. Controlla di nuovo per vederlo tra le modifiche trovate.",
+  "changes_copies_left": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "{count} copia rimasta",
+        "countPlural=other": "{count} copie rimaste"
+      }
+    }
+  ],
+  "changes_copies_left_title": "Lo stesso contenuto c'è ancora: {paths}",
+  "changes_copies_none_left": "nessuna copia rimasta",
+  "changes_copies_all_deleted": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "Anche l'unica altra copia è eliminata. Dopo il prossimo sync questo contenuto non si può più recuperare.",
+        "countPlural=other": "Anche tutte le altre {count} copie sono eliminate. Dopo il prossimo sync questo contenuto non si può più recuperare."
+      }
+    }
+  ],
+  "changes_copies_unique": "nessun'altra copia",
+  "changes_copies_unique_title": "SnapRAID non conosce altri file con questo contenuto (i file vuoti e quelli senza hash completi non vengono confrontati). Dopo il prossimo sync non si può più recuperare.",
+  "changes_copies_confirmed": "L'ultimo controllo lo conferma: elenca questo file e le altre copie eliminate come rimossi.",
+  "changes_copies_unconfirmed": "Non confermato dall'ultimo controllo: è più vecchio di alcune di queste eliminazioni o di prima dell'ultimo sync. Controlla di nuovo per confermare.",
+  "changes_copies_unknown": "Quante copie di ogni file eliminato restano richiede una ricerca dei duplicati successiva all'ultimo sync. Legge solo il file di contenuto e dura circa un minuto.",
+  "changes_copies_count": "Conta le copie",
+  "changes_copies_lost_summary": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "{count} file eliminato non ha più copie: dopo il prossimo sync non si può più recuperare.",
+        "countPlural=other": "{count} file eliminati non hanno più copie: dopo il prossimo sync non si possono più recuperare."
+      }
+    }
+  ],
+  "changes_copies_lost_dups": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "{count} di essi aveva copie, tutte eliminate.",
+        "countPlural=other": "{count} di essi avevano copie, tutte eliminate."
+      }
+    }
+  ],
   "changes_approved_summary": "{count} file approvati per il prossimo sync: i limiti di un sync pianificato non li contano. Il prossimo sync riuscito consuma le approvazioni.",
   "changes_approved_toast": "{count} file approvati per il prossimo sync",
   "changes_unapproved_toast": "Approvazione ritirata per {count} file",

@@ -2,6 +2,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import {
   AlertTriangle,
+  CheckCheck,
+  Clock,
+  Copy,
   History,
   RefreshCw,
   Search,
@@ -62,6 +65,12 @@ import {
   type RecoveryKind,
   withApprovals,
 } from '../lib/recovery'
+import {
+  type CopiesLeft,
+  copiesKey,
+  copiesLeft,
+  dupCurrent,
+} from '../lib/copies-left'
 import { cn, formatBytes, formatRelativeTime } from '../lib/utils'
 import * as m from '../paraglide/messages'
 import { getLocale } from '../paraglide/runtime'
@@ -144,6 +153,7 @@ function ChangesPage() {
           error={last.error}
           refetch={runCheck}
           canCheck={!job.isRunning}
+          lastSync={lastRuns?.sync?.timestamp}
         />
       </ConfigBar>
     </PageLayout>
@@ -158,6 +168,7 @@ function ChangesContent({
   error,
   refetch,
   canCheck,
+  lastSync,
 }: {
   configPath: string
   diff: Awaited<ReturnType<typeof getDiff>> | undefined
@@ -166,6 +177,7 @@ function ChangesContent({
   error: Error | null
   refetch: () => void
   canCheck: boolean
+  lastSync: string | undefined
 }) {
   const { confirm, toast } = useFeedback()
   const job = useJob()
@@ -188,6 +200,30 @@ function ChangesContent({
     [diff, approvals.data],
   )
   const others = useMemo(() => otherChanges(diff), [diff])
+  // Copies left of each deleted file: the last duplicate search (content file) with the last diff
+  // and the approvals; nothing runs for it on its own
+  const lastDup = useLastRead('dup', configPath || undefined)
+  const countCopies = useCheckRead('dup', configPath || undefined)
+  const dupReport = lastDup.data?.result ?? undefined
+  const copiesKnown = dupCurrent(dupReport?.timestamp, lastSync)
+  const diffCurrent =
+    !!diff?.timestamp &&
+    (!lastSync ||
+      new Date(diff.timestamp).getTime() >= new Date(lastSync).getTime())
+  const copies = useMemo(
+    () =>
+      copiesKnown && dupReport
+        ? copiesLeft(
+            all.deleted,
+            dupReport,
+            diff,
+            (approvals.data ?? []).filter((a) => a.kind === 'deleted'),
+            diffCurrent,
+          )
+        : undefined,
+    [copiesKnown, dupReport, all.deleted, diff, approvals.data, diffCurrent],
+  )
+  const countingCopies = countCopies.isPending || !!lastDup.data?.running
   const files = useMemo(
     () => ({
       deleted: all.deleted.filter((file) => !restored.has(file.key)),
@@ -475,6 +511,23 @@ function ChangesContent({
               </p>
             )}
 
+            {kind === 'deleted' && list.length > 0 && (
+              <CopiesNote
+                copies={copies}
+                files={list}
+                counting={countingCopies}
+                canCount={!job.isRunning}
+                onCount={() =>
+                  countCopies.mutate(undefined, {
+                    onError: (countError) =>
+                      countError instanceof ReadStoppedError
+                        ? toast.info(m.reads_stopped())
+                        : toast.error(errorMessage(countError)),
+                  })
+                }
+              />
+            )}
+
             {!restoreTab ? (
               <ChangeList
                 kind={kind}
@@ -530,6 +583,11 @@ function ChangesContent({
                               <ShieldCheck />
                               {m.changes_approved_badge()}
                             </Badge>
+                          )}
+                          {kind === 'deleted' && copies?.get(copiesKey(file)) && (
+                            <CopiesBadge
+                              copies={copies.get(copiesKey(file)) as CopiesLeft}
+                            />
                           )}
                           {file.notChecked && (
                             <Badge
@@ -611,6 +669,104 @@ function ChangesContent({
         </>
       )}
     </>
+  )
+}
+
+// What is left of the deleted files' content, or how to find out
+function CopiesNote({
+  copies,
+  files,
+  counting,
+  canCount,
+  onCount,
+}: {
+  copies: Map<string, CopiesLeft> | undefined
+  files: ReadonlyArray<{ disk: string; path: string }>
+  counting: boolean
+  canCount: boolean
+  onCount: () => void
+}) {
+  if (!copies) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-muted/40 px-5 py-3 text-sm text-muted-foreground">
+        <span className="flex items-start gap-2">
+          <Copy className="mt-0.5 size-4 shrink-0" />
+          {m.changes_copies_unknown()}
+        </span>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onCount}
+          disabled={counting || !canCount}
+        >
+          <RefreshCw className={cn('size-4', counting && 'animate-spin')} />
+          {m.changes_copies_count()}
+        </Button>
+      </div>
+    )
+  }
+  const lost = files
+    .map((file) => copies.get(copiesKey(file)))
+    .filter((entry) => entry && entry.left.length === 0) as CopiesLeft[]
+  if (lost.length === 0) return null
+  const lostDups = lost.filter((entry) => entry.deleted > 0).length
+  return (
+    <p className="flex items-start gap-2 border-t bg-red-50/60 px-5 py-3 text-sm text-red-900">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+      <span>
+        {m.changes_copies_lost_summary({ count: lost.length })}
+        {lostDups > 0 && ` ${m.changes_copies_lost_dups({ count: lostDups })}`}
+      </span>
+    </p>
+  )
+}
+
+// Copies left of one deleted file; 0 = gone for good after the next sync
+function CopiesBadge({ copies }: { copies: CopiesLeft }) {
+  const check = copies.confirmed
+    ? m.changes_copies_confirmed()
+    : m.changes_copies_unconfirmed()
+  const Mark = copies.confirmed ? CheckCheck : Clock
+  if (copies.left.length > 0) {
+    const shown = copies.left
+      .slice(0, 10)
+      .map((copy) => `${copy.disk}/${copy.path}`)
+    const paths =
+      copies.left.length > shown.length
+        ? [...shown, '…'].join(', ')
+        : shown.join(', ')
+    return (
+      <Badge
+        variant="success"
+        className="ml-2 font-sans"
+        title={`${m.changes_copies_left_title({ paths })}\n${check}`}
+      >
+        <Mark />
+        {m.changes_copies_left({ count: copies.left.length })}
+      </Badge>
+    )
+  }
+  if (copies.deleted > 0) {
+    return (
+      <Badge
+        variant="destructive"
+        className="ml-2 font-sans"
+        title={`${m.changes_copies_all_deleted({ count: copies.deleted })}\n${check}`}
+      >
+        <Mark />
+        {m.changes_copies_none_left()}
+      </Badge>
+    )
+  }
+  return (
+    <Badge
+      variant="outline"
+      className="ml-2 font-sans text-muted-foreground"
+      title={`${m.changes_copies_unique_title()}\n${check}`}
+    >
+      <Mark />
+      {m.changes_copies_unique()}
+    </Badge>
   )
 }
 
